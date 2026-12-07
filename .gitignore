@@ -1,0 +1,24 @@
+# IDE and local OS files
+.idea/
+*.iml
+.DS_Store
+
+# Build output
+target/
+out/
+*.class
+
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+.aws/
+.secrets/
+secrets/
+*.key
+*.pem
+*.p12
+*.jks
+application-local.properties
+application-local.yml
+application-local.yaml
