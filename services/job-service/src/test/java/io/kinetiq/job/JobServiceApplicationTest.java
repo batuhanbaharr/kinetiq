@@ -1,34 +1,186 @@
 package io.kinetiq.job;
 
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
+import java.net.http.*;
 import java.time.Duration;
+import java.util.*;
+import java.util.concurrent.*;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.server.LocalServerPort;
+import org.junit.jupiter.api.*;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "server.address=127.0.0.1")
+@Testcontainers
+@Timeout(60)
 class JobServiceApplicationTest {
+    private static final String JOBS = "/api/v1/jobs";
+    private static final String PDF = "{\"fixtureId\":\"sample-pdf\"}";
+    private static final String IMAGE = "{\"fixtureId\":\"sample-image\"}";
+    private static final JsonMapper JSON = new JsonMapper();
+
+    @Container
+    final PostgreSQLContainer db = new PostgreSQLContainer("postgres:16");
+    private final UUID tenant = UUID.randomUUID();
+    private final HttpClient client = HttpClient.newHttpClient();
+    private ServletWebServerApplicationContext app;
+
+    @BeforeEach
+    void start() {
+        start(tenant);
+    }
+
+    private void start(UUID tenantId) {
+        app = (ServletWebServerApplicationContext) new SpringApplicationBuilder(JobServiceApplication.class)
+                .profiles("dev").run("--server.port=0", "--kinetiq.tenant-id=" + tenantId,
+                        "--spring.datasource.url=" + db.getJdbcUrl(),
+                        "--spring.datasource.username=" + db.getUsername(),
+                        "--spring.datasource.password=" + db.getPassword());
+    }
+
+    @AfterEach
+    void stop() {
+        client.close();
+        if (app != null) {
+            app.close();
+        }
+    }
+
+    private HttpRequest.Builder request(String path) {
+        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + app.getWebServer().getPort() + path))
+                .timeout(Duration.ofSeconds(5));
+    }
+
+    private HttpResponse<String> post(String key, String json) throws Exception {
+        var builder = request(JOBS).header("Content-Type", "application/json");
+        if (key != null) {
+            builder.header("Idempotency-Key", key);
+        }
+        return client.send(builder.POST(HttpRequest.BodyPublishers.ofString(json)).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    private HttpResponse<String> get(String path) throws Exception {
+        return client.send(request(path).GET().build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    private JdbcTemplate sql() {
+        return app.getBean(JdbcTemplate.class);
+    }
+
+    private int count() {
+        return sql().queryForObject("SELECT count(*) FROM jobs", Integer.class);
+    }
+
     @Test
     @Timeout(20)
-    void startedApplicationServesHealth(@LocalServerPort int port) throws Exception {
-        var uri = URI.create("http://127.0.0.1:" + port + "/actuator/health");
-        var request = HttpRequest.newBuilder(uri)
-                .timeout(Duration.ofSeconds(5))
-                .GET()
-                .build();
-        try (var client = HttpClient.newHttpClient()) {
-            var response = client.send(request, HttpResponse.BodyHandlers.ofString());
-            assertThat(response.statusCode()).isEqualTo(200);
-            assertThat(new JsonMapper().readTree(response.body()).path("status").asString()).isEqualTo("UP");
+    void startedApplicationServesHealth() throws Exception {
+        var response = get("/actuator/health");
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(JSON.readTree(response.body()).path("status").asString()).isEqualTo("UP");
+    }
+
+    @Test
+    void restartPreservesJobsAndTenantsCannotReadEachOthersJobs() throws Exception {
+        var first = post("retry", PDF);
+        assertThat(first.statusCode()).isEqualTo(202);
+        var job = JSON.readValue(first.body(), Job.class);
+        assertThat(job.fixtureId()).isEqualTo("sample-pdf");
+        assertThat(job.state()).isEqualTo("QUEUED");
+        String path = first.headers().firstValue("Location").orElseThrow();
+        assertThat(path).isEqualTo(JOBS + "/" + job.id());
+        assertThat(JSON.readValue(get(path).body(), Job.class)).isEqualTo(job);
+
+        app.close();
+        start(tenant);
+        assertThat(JSON.readValue(get(path).body(), Job.class)).isEqualTo(job);
+        var replay = post("retry", "{ \"fixtureId\" : \"sample-pdf\" }");
+        assertThat(replay.statusCode()).isEqualTo(202);
+        assertThat(JSON.readValue(replay.body(), Job.class)).isEqualTo(job);
+
+        app.close();
+        start(UUID.randomUUID());
+        assertThat(get(path).statusCode()).isEqualTo(404);
+        assertThat(post("retry", IMAGE).statusCode()).isEqualTo(202);
+        assertThat(count()).isEqualTo(2);
+    }
+
+    @Test
+    void invalidRequestsLeaveNoRows() throws Exception {
+        for (String invalid : List.of("{}", "{", "{\"fixtureId\":\"unknown\"}", "{\"tenantId\":1,\"fixtureId\":\"sample-pdf\"}")) {
+            assertThat(post("valid", invalid).statusCode()).isEqualTo(400);
         }
+        assertThat(post(null, PDF).statusCode()).isEqualTo(400);
+        assertThat(post("invalid key", PDF).statusCode()).isEqualTo(400);
+        assertThat(get(JOBS + "/invalid").statusCode()).isEqualTo(400);
+        assertThat(count()).isZero();
+    }
+
+    @Test
+    void concurrentSubmissionsHaveOneWinnerPerKey() throws Exception {
+        race(false);
+        race(true);
+        assertThat(count()).isEqualTo(2);
+    }
+
+    private void race(boolean conflicting) throws Exception {
+        String key = conflicting ? "conflict" : "equivalent";
+        var barrier = new CyclicBarrier(8);
+        var results = new ArrayList<Future<HttpResponse<String>>>();
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 8; i++) {
+                String body = conflicting && i % 2 == 1 ? IMAGE : PDF;
+                results.add(pool.submit(() -> {
+                    barrier.await(5, TimeUnit.SECONDS);
+                    return post(key, body);
+                }));
+            }
+            var ids = new HashSet<UUID>();
+            results.getFirst().get(15, TimeUnit.SECONDS);
+            String winner = sql().queryForObject(
+                    "SELECT fixture_id FROM jobs WHERE idempotency_key = ?", String.class, key);
+            for (int i = 0; i < results.size(); i++) {
+                var response = results.get(i).get(15, TimeUnit.SECONDS);
+                String fixture = conflicting && i % 2 == 1 ? "sample-image" : "sample-pdf";
+                if (fixture.equals(winner)) {
+                    assertThat(response.statusCode()).isEqualTo(202);
+                    Job job = JSON.readValue(response.body(), Job.class);
+                    assertThat(job.fixtureId()).isEqualTo(winner);
+                    ids.add(job.id());
+                } else {
+                    assertThat(response.statusCode()).isEqualTo(409);
+                }
+            }
+            assertThat(ids).hasSize(1);
+        }
+    }
+
+    @Test
+    void rejectedCommitRollsBackJobAndFreesKeyForRetry() throws Exception {
+        sql().execute("""
+                CREATE FUNCTION reject_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN RAISE EXCEPTION 'injected commit failure'; END; $$
+                """);
+        sql().execute("""
+                CREATE CONSTRAINT TRIGGER reject_job AFTER INSERT ON jobs
+                DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_commit()
+                """);
+        assertThat(post("rollback", PDF).statusCode()).isBetween(500, 599);
+        assertThat(count()).isZero();
+        sql().execute("DROP TRIGGER reject_job ON jobs");
+        assertThat(post("rollback", IMAGE).statusCode()).isEqualTo(202);
+        assertThat(count()).isOne();
+    }
+
+    @Test
+    void unavailableDatabaseCannotAcceptJobs() throws Exception {
+        db.stop();
+        assertThat(post("offline", PDF).statusCode()).isEqualTo(503);
     }
 }

@@ -1,0 +1,19 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: kinetiq
+      POSTGRES_USER: kinetiq
+      POSTGRES_PASSWORD: ${KINETIQ_DB_PASSWORD:?Set KINETIQ_DB_PASSWORD}
+    ports:
+      - "127.0.0.1:${KINETIQ_DB_PORT:-5432}:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "kinetiq", "-d", "kinetiq"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:
