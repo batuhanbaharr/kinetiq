@@ -27,7 +27,7 @@ class JobServiceApplicationTest {
                 .build();
         try (var client = HttpClient.newHttpClient()) {
             var response = client.send(request, HttpResponse.BodyHandlers.ofString());
-            assertThat(response.statusCode()).isEqualTo(200);
+            assertThat(response.statusCode()).isEqualTo(201);
             assertThat(new JsonMapper().readTree(response.body()).path("status").asString()).isEqualTo("UP");
         }
     }
