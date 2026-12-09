@@ -25,6 +25,8 @@ class JobServiceApplicationTest {
     private static final String IMAGE = "{\"fixtureId\":\"sample-image\"}";
     private static final JsonMapper JSON = new JsonMapper();
 
+    private record JobPayload(UUID id, String fixtureId, String state) {}
+
     @Container
     final PostgreSQLContainer db = new PostgreSQLContainer("postgres:16");
     private final UUID tenant = UUID.randomUUID();
@@ -90,19 +92,19 @@ class JobServiceApplicationTest {
     void restartPreservesJobsAndTenantsCannotReadEachOthersJobs() throws Exception {
         var first = post("retry", PDF);
         assertThat(first.statusCode()).isEqualTo(202);
-        var job = JSON.readValue(first.body(), Job.class);
+        var job = JSON.readValue(first.body(), JobPayload.class);
         assertThat(job.fixtureId()).isEqualTo("sample-pdf");
         assertThat(job.state()).isEqualTo("QUEUED");
         String path = first.headers().firstValue("Location").orElseThrow();
         assertThat(path).isEqualTo(JOBS + "/" + job.id());
-        assertThat(JSON.readValue(get(path).body(), Job.class)).isEqualTo(job);
+        assertThat(JSON.readValue(get(path).body(), JobPayload.class)).isEqualTo(job);
 
         app.close();
         start(tenant);
-        assertThat(JSON.readValue(get(path).body(), Job.class)).isEqualTo(job);
+        assertThat(JSON.readValue(get(path).body(), JobPayload.class)).isEqualTo(job);
         var replay = post("retry", "{ \"fixtureId\" : \"sample-pdf\" }");
         assertThat(replay.statusCode()).isEqualTo(202);
-        assertThat(JSON.readValue(replay.body(), Job.class)).isEqualTo(job);
+        assertThat(JSON.readValue(replay.body(), JobPayload.class)).isEqualTo(job);
 
         app.close();
         start(UUID.randomUUID());
@@ -150,7 +152,7 @@ class JobServiceApplicationTest {
                 String fixture = conflicting && i % 2 == 1 ? "sample-image" : "sample-pdf";
                 if (fixture.equals(winner)) {
                     assertThat(response.statusCode()).isEqualTo(202);
-                    Job job = JSON.readValue(response.body(), Job.class);
+                    JobPayload job = JSON.readValue(response.body(), JobPayload.class);
                     assertThat(job.fixtureId()).isEqualTo(winner);
                     ids.add(job.id());
                 } else {

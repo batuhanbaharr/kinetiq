@@ -4,6 +4,14 @@ Kinetiq is a greenfield distributed workload execution platform for asynchronous
 
 The Job Service accepts fixture metadata jobs and stores them in PostgreSQL. Jobs stay queued until execution support arrives.
 
+## Architecture
+
+Kinetiq's target is independently deployable, event-driven microservices. Each service owns its database. The Job Service owns job identity, submission and execution state in PostgreSQL; clients use REST for admission and lookup. Future services will consume lifecycle events through Kafka. Today's submission path commits to PostgreSQL and has no broker dependency.
+
+Within the Job Service, packages follow use cases. The `submit` slice validates a command and decides whether a retry matches the winning job. The `query` slice reads by tenant and job ID. Both use the `domain.JobRepository` port. The PostgreSQL adapter in `infrastructure.persistence` implements that contract with Spring JDBC. The domain model has no persistence or HTTP dependencies; the `http` package handles shared response mapping and errors.
+
+Submission runs in one READ COMMITTED transaction. PostgreSQL enforces uniqueness on tenant and key. A losing insert reads the winner in a second statement, and the handler compares the fixture before returning. Reads use the same authoritative store. Introduce separate CQRS projections only for a concrete read workload. Keep explicit SQL for concurrency-sensitive operations such as future claims, leases and fencing. Conventional persistence may use JPA behind a port when a use case warrants it.
+
 ## Build and test
 
 Use JDK 21 and a running Docker engine. On Docker Desktop with a non-default Unix socket, export `DOCKER_HOST="$(docker context inspect --format '{{.Endpoints.docker.Host}}')"` first.
