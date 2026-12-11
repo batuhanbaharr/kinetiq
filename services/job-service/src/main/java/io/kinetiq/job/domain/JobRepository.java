@@ -7,5 +7,7 @@ public interface JobRepository {
     /** Returns the inserted job or the existing winner for this tenant and key. */
     Job insertOrGet(UUID tenant, String key, String fixtureId);
 
+    Optional<Job> claimQueued();
+
     Optional<Job> find(UUID tenant, UUID id);
 }

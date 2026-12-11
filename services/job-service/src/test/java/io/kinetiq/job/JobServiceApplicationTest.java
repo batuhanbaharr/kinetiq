@@ -6,10 +6,14 @@ import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
 
+import io.kinetiq.job.claim.ClaimJobHandler;
+import io.kinetiq.job.domain.Job;
+import io.kinetiq.job.domain.JobStatus;
 import org.junit.jupiter.api.*;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.postgresql.PostgreSQLContainer;
@@ -178,6 +182,41 @@ class JobServiceApplicationTest {
         sql().execute("DROP TRIGGER reject_job ON jobs");
         assertThat(post("rollback", IMAGE).statusCode()).isEqualTo(202);
         assertThat(count()).isOne();
+    }
+
+    @Test
+    void competingClaimSkipsTheUncommittedWinner() throws Exception {
+        UUID id = JSON.readValue(post("claim", PDF).body(), JobPayload.class).id();
+        var claims = app.getBean(ClaimJobHandler.class);
+        var transactions = app.getBean(TransactionTemplate.class);
+
+        transactions.executeWithoutResult(status -> {
+            Job winner = claims.handle().orElseThrow();
+            assertThat(winner.id()).isEqualTo(id);
+            assertThat(winner.status()).isEqualTo(JobStatus.RUNNING);
+
+            var competitor = CompletableFuture.supplyAsync(claims::handle);
+            assertThat(competitor.orTimeout(5, TimeUnit.SECONDS).join()).isEmpty();
+        });
+
+        assertThat(JSON.readValue(get(JOBS + "/" + id).body(), JobPayload.class).state()).isEqualTo("RUNNING");
+    }
+
+    @Test
+    void rolledBackClaimCanBeClaimedAgain() throws Exception {
+        UUID id = JSON.readValue(post("rollback-claim", PDF).body(), JobPayload.class).id();
+        var claims = app.getBean(ClaimJobHandler.class);
+        var transactions = app.getBean(TransactionTemplate.class);
+
+        transactions.executeWithoutResult(status -> {
+            assertThat(claims.handle().orElseThrow().id()).isEqualTo(id);
+            status.setRollbackOnly();
+        });
+
+        assertThat(JSON.readValue(get(JOBS + "/" + id).body(), JobPayload.class).state()).isEqualTo("QUEUED");
+        Job reclaimed = claims.handle().orElseThrow();
+        assertThat(reclaimed.id()).isEqualTo(id);
+        assertThat(reclaimed.status()).isEqualTo(JobStatus.RUNNING);
     }
 
     @Test

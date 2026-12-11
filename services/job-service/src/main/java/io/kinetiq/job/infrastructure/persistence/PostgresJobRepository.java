@@ -42,6 +42,24 @@ class PostgresJobRepository implements JobRepository {
     }
 
     @Override
+    public Optional<Job> claimQueued() {
+        return jdbc.sql("""
+                WITH candidate AS (
+                    SELECT id FROM jobs
+                    WHERE state = 'QUEUED'
+                    ORDER BY id
+                    LIMIT 1
+                    FOR UPDATE SKIP LOCKED
+                )
+                UPDATE jobs AS job
+                SET state = 'RUNNING'
+                FROM candidate
+                WHERE job.id = candidate.id
+                RETURNING job.id, job.fixture_id, job.state
+                """).query(JOB).optional();
+    }
+
+    @Override
     public Optional<Job> find(UUID tenant, UUID id) {
         return jdbc.sql("SELECT id, fixture_id, state FROM jobs WHERE tenant_id = ? AND id = ?")
                 .params(tenant, id).query(JOB).optional();
