@@ -26,7 +26,7 @@ class PostgresJobRepository implements JobRepository {
                 INSERT INTO jobs (id, tenant_id, idempotency_key, fixture_id)
                 VALUES (?, ?, ?, ?)
                 ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
-                RETURNING id, fixture_id, state AS status
+                RETURNING id, fixture_id, state AS status, page_count
                 """).params(UUID.randomUUID(), tenant, key, fixtureId).query(JOB).optional();
         if (inserted.isPresent()) {
             return inserted.get();
@@ -34,7 +34,7 @@ class PostgresJobRepository implements JobRepository {
 
         // Under READ COMMITTED a second statement sees the concurrent winner.
         return jdbc.sql("""
-                SELECT id, fixture_id, state AS status FROM jobs WHERE tenant_id = ? AND idempotency_key = ?
+                SELECT id, fixture_id, state AS status, page_count FROM jobs WHERE tenant_id = ? AND idempotency_key = ?
                 """).params(tenant, key).query(JOB).single();
     }
 
@@ -52,13 +52,21 @@ class PostgresJobRepository implements JobRepository {
                 SET state = 'RUNNING'
                 FROM candidate
                 WHERE job.id = candidate.id
-                RETURNING job.id, job.fixture_id, job.state AS status
+                RETURNING job.id, job.fixture_id, job.state AS status, job.page_count
                 """).query(JOB).optional();
     }
 
     @Override
+    public boolean completePdf(UUID id, int pageCount) {
+        return jdbc.sql("""
+                UPDATE jobs SET state = 'SUCCEEDED', page_count = ?
+                WHERE id = ? AND state = 'RUNNING' AND fixture_id = 'sample-pdf'
+                """).params(pageCount, id).update() == 1;
+    }
+
+    @Override
     public Optional<Job> find(UUID tenant, UUID id) {
-        return jdbc.sql("SELECT id, fixture_id, state AS status FROM jobs WHERE tenant_id = ? AND id = ?")
+        return jdbc.sql("SELECT id, fixture_id, state AS status, page_count FROM jobs WHERE tenant_id = ? AND id = ?")
                 .params(tenant, id).query(JOB).optional();
     }
 }
