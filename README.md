@@ -2,7 +2,7 @@
 
 Kinetiq is a greenfield distributed workload execution platform for asynchronous document and digital asset processing.
 
-The Job Service accepts fixture metadata jobs and stores them in PostgreSQL. Jobs stay queued until execution support arrives.
+The Job Service supports idempotent fixture submission. An internal claim moves one queued job from `QUEUED` to `RUNNING` in PostgreSQL. The first worker and PDF processing are future work.
 
 ## Architecture
 
@@ -10,7 +10,11 @@ Kinetiq's target is independently deployable, event-driven microservices. Each s
 
 Within the Job Service, packages follow use cases. The `submit` slice validates a command and decides whether a retry matches the winning job. The `query` slice reads by tenant and job ID. Both use the `domain.JobRepository` port. The PostgreSQL adapter in `infrastructure.persistence` implements that contract with Spring JDBC. The domain model has no persistence or HTTP dependencies; the `http` package handles shared response mapping and errors.
 
-Submission runs in one READ COMMITTED transaction. PostgreSQL enforces uniqueness on tenant and key. A losing insert reads the winner in a second statement, and the handler compares the fixture before returning. Reads use the same authoritative store. Introduce separate CQRS projections only for a concrete read workload. Keep explicit SQL for concurrency-sensitive operations such as future claims, leases and fencing. Conventional persistence may use JPA behind a port when a use case warrants it.
+Submission runs in one READ COMMITTED transaction. PostgreSQL enforces uniqueness on tenant and key. A losing insert reads the winner in a second statement, and the handler compares the fixture before returning. Reads use the same authoritative store. Introduce separate CQRS projections only for a concrete read workload. Keep explicit SQL for concurrency-sensitive operations such as job claims and future lease and fencing operations. Conventional persistence may use JPA behind a port when a use case warrants it.
+
+## Applying Designing Data-Intensive Applications
+
+Two PostgreSQL integration tests exercise queue contention and rollback. While one transaction holds the only queued job, a competing claim returns empty. If the claiming transaction rolls back, the job can be claimed again.
 
 ## Build and test
 
