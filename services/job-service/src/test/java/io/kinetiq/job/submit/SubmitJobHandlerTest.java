@@ -19,7 +19,7 @@ class SubmitJobHandlerTest {
 
     @Test
     void returnsThePersistedJobForAMatchingSubmission() {
-        Job winner = new Job(UUID.randomUUID(), "sample-pdf", JobStatus.QUEUED);
+        Job winner = new Job(UUID.randomUUID(), "sample-pdf", JobStatus.QUEUED, null);
         when(jobs.insertOrGet(command.tenant(), "retry", "sample-pdf")).thenReturn(winner);
 
         assertThat(handler.handle(command)).isSameAs(winner);
@@ -27,7 +27,7 @@ class SubmitJobHandlerTest {
 
     @Test
     void rejectsAKeyAlreadyBoundToAnotherFixture() {
-        Job winner = new Job(UUID.randomUUID(), "sample-image", JobStatus.QUEUED);
+        Job winner = new Job(UUID.randomUUID(), "sample-image", JobStatus.QUEUED, null);
         when(jobs.insertOrGet(command.tenant(), "retry", "sample-pdf")).thenReturn(winner);
 
         assertThatThrownBy(() -> handler.handle(command)).isInstanceOf(IdempotencyConflict.class);

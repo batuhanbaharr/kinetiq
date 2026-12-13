@@ -7,6 +7,7 @@ import java.util.*;
 import java.util.concurrent.*;
 
 import io.kinetiq.job.claim.ClaimJobHandler;
+import io.kinetiq.job.complete.CompletePdfJobHandler;
 import io.kinetiq.job.domain.Job;
 import io.kinetiq.job.domain.JobStatus;
 import org.junit.jupiter.api.*;
@@ -20,6 +21,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
 @Testcontainers
 @Timeout(60)
@@ -29,7 +31,7 @@ class JobServiceApplicationTest {
     private static final String IMAGE = "{\"fixtureId\":\"sample-image\"}";
     private static final JsonMapper JSON = new JsonMapper();
 
-    private record JobPayload(UUID id, String fixtureId, String state) {}
+    private record JobPayload(UUID id, String fixtureId, String state, Integer pageCount) {}
 
     @Container
     final PostgreSQLContainer db = new PostgreSQLContainer("postgres:16");
@@ -217,6 +219,65 @@ class JobServiceApplicationTest {
         Job reclaimed = claims.handle().orElseThrow();
         assertThat(reclaimed.id()).isEqualTo(id);
         assertThat(reclaimed.status()).isEqualTo(JobStatus.RUNNING);
+    }
+
+    @Test
+    void acceptedPdfResultSurvivesRetriesAndRestart() throws Exception {
+        var submission = post("complete", PDF);
+        UUID id = JSON.readValue(submission.body(), JobPayload.class).id();
+        String path = submission.headers().firstValue("Location").orElseThrow();
+        var completions = app.getBean(CompletePdfJobHandler.class);
+
+        assertThat(completions.handle(id, 7)).isFalse();
+        assertThat(JSON.readValue(get(path).body(), JobPayload.class))
+                .isEqualTo(new JobPayload(id, "sample-pdf", "QUEUED", null));
+        assertThat(app.getBean(ClaimJobHandler.class).handle().orElseThrow().id()).isEqualTo(id);
+        assertThatIllegalArgumentException().isThrownBy(() -> completions.handle(id, 0));
+        assertThat(completions.handle(id, 7)).isTrue();
+        assertThat(completions.handle(id, 99)).isFalse();
+
+        app.close();
+        start(tenant);
+        var response = get(path);
+        assertThat(response.statusCode()).isEqualTo(200);
+        var result = new JobPayload(id, "sample-pdf", "SUCCEEDED", 7);
+        assertThat(JSON.readValue(response.body(), JobPayload.class)).isEqualTo(result);
+        assertThat(JSON.readValue(post("complete", PDF).body(), JobPayload.class)).isEqualTo(result);
+    }
+
+    @Test
+    void runningImageAndMissingJobCannotAcceptPdfResults() throws Exception {
+        UUID id = JSON.readValue(post("image", IMAGE).body(), JobPayload.class).id();
+        assertThat(app.getBean(ClaimJobHandler.class).handle().orElseThrow().id()).isEqualTo(id);
+        var completions = app.getBean(CompletePdfJobHandler.class);
+        assertThat(completions.handle(UUID.randomUUID(), 3)).isFalse();
+        assertThat(completions.handle(id, 3)).isFalse();
+        var response = get(JOBS + "/" + id);
+        assertThat(JSON.readValue(response.body(), JobPayload.class))
+                .isEqualTo(new JobPayload(id, "sample-image", "RUNNING", null));
+        assertThat(JSON.readTree(response.body()).has("pageCount")).isFalse();
+    }
+
+    @Test
+    void competingPdfReportsKeepTheWinningPageCount() throws Exception {
+        UUID id = JSON.readValue(post("race", PDF).body(), JobPayload.class).id();
+        assertThat(app.getBean(ClaimJobHandler.class).handle().orElseThrow().id()).isEqualTo(id);
+        var completions = app.getBean(CompletePdfJobHandler.class);
+        var start = new CyclicBarrier(2);
+        try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var first = pool.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return completions.handle(id, 3);
+            });
+            var second = pool.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return completions.handle(id, 8);
+            });
+            boolean firstWon = first.get(10, TimeUnit.SECONDS);
+            assertThat(second.get(10, TimeUnit.SECONDS)).isNotEqualTo(firstWon);
+            assertThat(JSON.readValue(get(JOBS + "/" + id).body(), JobPayload.class))
+                    .isEqualTo(new JobPayload(id, "sample-pdf", "SUCCEEDED", firstWon ? 3 : 8));
+        }
     }
 
     @Test

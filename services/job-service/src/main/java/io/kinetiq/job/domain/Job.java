@@ -7,11 +7,13 @@ public final class Job {
     private final UUID id;
     private final String fixtureId;
     private final JobStatus status;
+    private final Integer pageCount;
 
-    public Job(UUID id, String fixtureId, JobStatus status) {
+    public Job(UUID id, String fixtureId, JobStatus status, Integer pageCount) {
         this.id = Objects.requireNonNull(id);
         this.fixtureId = Objects.requireNonNull(fixtureId);
         this.status = Objects.requireNonNull(status);
+        this.pageCount = pageCount;
     }
 
     public UUID id() {
@@ -24,6 +26,10 @@ public final class Job {
 
     public JobStatus status() {
         return status;
+    }
+
+    public Integer pageCount() {
+        return pageCount;
     }
 
     public boolean hasFixture(String requestedFixtureId) {
