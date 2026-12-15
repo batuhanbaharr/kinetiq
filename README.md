@@ -2,7 +2,19 @@
 
 Kinetiq is a greenfield distributed workload execution platform for asynchronous document and digital asset processing.
 
-The Job Service supports idempotent fixture submission. An internal claim moves one queued job from `QUEUED` to `RUNNING` in PostgreSQL. The first worker and PDF processing are future work.
+The Job Service supports idempotent fixture submission and tenant-scoped lookup. Internal operations claim queued jobs and record PDF page counts. There is no worker or PDF parser yet.
+
+## Job completion
+
+Claiming moves one job from `QUEUED` to `RUNNING`. For a running `sample-pdf`, call `CompletePdfJobHandler.handle(tenant, id, pageCount)` with the claimed tenant and job IDs. Counts below one raise `IllegalArgumentException`. Claim and completion have no HTTP endpoints.
+
+A single PostgreSQL update sets `SUCCEEDED` and stores the count. The handler returns `true` if it updated the row. Missing jobs, tenant mismatches, ineligible jobs and all repeats return `false`. The first committed result wins. This does not verify worker ownership.
+
+`GET /api/v1/jobs/{id}` and matching submission retries include `pageCount` only after success. Lookup from another tenant returns 404.
+
+```json
+{"id":"d98afaca-d092-47a2-808a-6829dd1ef867","fixtureId":"sample-pdf","state":"SUCCEEDED","pageCount":7}
+```
 
 ## Architecture
 
