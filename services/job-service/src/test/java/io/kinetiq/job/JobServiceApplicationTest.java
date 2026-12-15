@@ -10,9 +10,13 @@ import io.kinetiq.job.claim.ClaimJobHandler;
 import io.kinetiq.job.complete.CompletePdfJobHandler;
 import io.kinetiq.job.domain.Job;
 import io.kinetiq.job.domain.JobStatus;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.junit.jupiter.Container;
@@ -22,6 +26,8 @@ import tools.jackson.databind.json.JsonMapper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 @Testcontainers
 @Timeout(60)
@@ -194,6 +200,7 @@ class JobServiceApplicationTest {
 
         transactions.executeWithoutResult(status -> {
             Job winner = claims.handle().orElseThrow();
+            assertThat(winner.tenantId()).isEqualTo(tenant);
             assertThat(winner.id()).isEqualTo(id);
             assertThat(winner.status()).isEqualTo(JobStatus.RUNNING);
 
@@ -228,13 +235,18 @@ class JobServiceApplicationTest {
         String path = submission.headers().firstValue("Location").orElseThrow();
         var completions = app.getBean(CompletePdfJobHandler.class);
 
-        assertThat(completions.handle(id, 7)).isFalse();
+        assertThat(completions.handle(tenant, id, 7)).isFalse();
         assertThat(JSON.readValue(get(path).body(), JobPayload.class))
                 .isEqualTo(new JobPayload(id, "sample-pdf", "QUEUED", null));
         assertThat(app.getBean(ClaimJobHandler.class).handle().orElseThrow().id()).isEqualTo(id);
-        assertThatIllegalArgumentException().isThrownBy(() -> completions.handle(id, 0));
-        assertThat(completions.handle(id, 7)).isTrue();
-        assertThat(completions.handle(id, 99)).isFalse();
+        assertThatIllegalArgumentException().isThrownBy(() -> completions.handle(tenant, id, 0));
+        assertThatIllegalArgumentException().isThrownBy(() -> completions.handle(tenant, id, -1));
+        assertThat(completions.handle(UUID.randomUUID(), id, 7)).isFalse();
+        assertThat(JSON.readValue(get(path).body(), JobPayload.class))
+                .isEqualTo(new JobPayload(id, "sample-pdf", "RUNNING", null));
+        assertThat(completions.handle(tenant, id, 7)).isTrue();
+        assertThat(completions.handle(tenant, id, 7)).isFalse();
+        assertThat(completions.handle(tenant, id, 99)).isFalse();
 
         app.close();
         start(tenant);
@@ -243,6 +255,11 @@ class JobServiceApplicationTest {
         var result = new JobPayload(id, "sample-pdf", "SUCCEEDED", 7);
         assertThat(JSON.readValue(response.body(), JobPayload.class)).isEqualTo(result);
         assertThat(JSON.readValue(post("complete", PDF).body(), JobPayload.class)).isEqualTo(result);
+        assertThat(JSON.readTree(response.body()).has("tenantId")).isFalse();
+
+        app.close();
+        start(UUID.randomUUID());
+        assertThat(get(path).statusCode()).isEqualTo(404);
     }
 
     @Test
@@ -250,8 +267,8 @@ class JobServiceApplicationTest {
         UUID id = JSON.readValue(post("image", IMAGE).body(), JobPayload.class).id();
         assertThat(app.getBean(ClaimJobHandler.class).handle().orElseThrow().id()).isEqualTo(id);
         var completions = app.getBean(CompletePdfJobHandler.class);
-        assertThat(completions.handle(UUID.randomUUID(), 3)).isFalse();
-        assertThat(completions.handle(id, 3)).isFalse();
+        assertThat(completions.handle(tenant, UUID.randomUUID(), 3)).isFalse();
+        assertThat(completions.handle(tenant, id, 3)).isFalse();
         var response = get(JOBS + "/" + id);
         assertThat(JSON.readValue(response.body(), JobPayload.class))
                 .isEqualTo(new JobPayload(id, "sample-image", "RUNNING", null));
@@ -267,16 +284,68 @@ class JobServiceApplicationTest {
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
             var first = pool.submit(() -> {
                 start.await(5, TimeUnit.SECONDS);
-                return completions.handle(id, 3);
+                return completions.handle(tenant, id, 3);
             });
             var second = pool.submit(() -> {
                 start.await(5, TimeUnit.SECONDS);
-                return completions.handle(id, 8);
+                return completions.handle(tenant, id, 8);
             });
             boolean firstWon = first.get(10, TimeUnit.SECONDS);
             assertThat(second.get(10, TimeUnit.SECONDS)).isNotEqualTo(firstWon);
             assertThat(JSON.readValue(get(JOBS + "/" + id).body(), JobPayload.class))
                     .isEqualTo(new JobPayload(id, "sample-pdf", "SUCCEEDED", firstWon ? 3 : 8));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void waitingReportWinsOnlyIfFirstTransactionRollsBack(boolean rollback) throws Exception {
+        post("waiting-report", PDF);
+        Job job = app.getBean(ClaimJobHandler.class).handle().orElseThrow();
+        var completions = app.getBean(CompletePdfJobHandler.class);
+        var transactions = app.getBean(TransactionTemplate.class);
+        var jdbc = sql();
+
+        var waiting = transactions.execute(status -> {
+            assertThat(completions.handle(job.tenantId(), job.id(), 3)).isTrue();
+            int holder = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+            var report = CompletableFuture.supplyAsync(() -> completions.handle(job.tenantId(), job.id(), 8));
+            await().atMost(Duration.ofSeconds(5)).until(() -> jdbc.queryForObject("""
+                    SELECT EXISTS (
+                        SELECT FROM pg_stat_activity
+                        WHERE ? = ANY(pg_blocking_pids(pid))
+                    )
+                    """, Boolean.class, holder));
+            if (rollback) {
+                status.setRollbackOnly();
+            }
+            return report;
+        });
+
+        assertThat(waiting.get(5, TimeUnit.SECONDS)).isEqualTo(rollback);
+        assertThat(JSON.readValue(get(JOBS + "/" + job.id()).body(), JobPayload.class))
+                .isEqualTo(new JobPayload(job.id(), "sample-pdf", "SUCCEEDED", rollback ? 8 : 3));
+    }
+
+    @Test
+    void migrationPreservesExistingJobsAndEnforcesResultConsistency() {
+        var migrations = Flyway.configure().dataSource(db.getJdbcUrl(), db.getUsername(), db.getPassword())
+                .schemas("upgrade");
+        migrations.target("2").load().migrate();
+        sql().update("""
+                INSERT INTO upgrade.jobs (id, tenant_id, idempotency_key, fixture_id, state)
+                VALUES (?, ?, 'queued', 'sample-pdf', 'QUEUED'), (?, ?, 'running', 'sample-pdf', 'RUNNING')
+                """, UUID.randomUUID(), tenant, UUID.randomUUID(), tenant);
+        migrations.target("3").load().migrate();
+
+        assertThat(sql().queryForList("SELECT state FROM upgrade.jobs WHERE page_count IS NULL", String.class))
+                .containsExactlyInAnyOrder("QUEUED", "RUNNING");
+        for (String change : List.of("page_count = 1", "state = 'SUCCEEDED'",
+                "state = 'SUCCEEDED', page_count = 0",
+                "state = 'SUCCEEDED', page_count = 1, fixture_id = 'sample-image'")) {
+            assertThatThrownBy(() -> sql().update("UPDATE upgrade.jobs SET " + change + " WHERE state = 'RUNNING'"))
+                    .isInstanceOf(DataIntegrityViolationException.class)
+                    .hasMessageContaining("jobs_pdf_result_check");
         }
     }
 

@@ -5,12 +5,14 @@ import java.util.UUID;
 
 public final class Job {
     private final UUID id;
+    private final UUID tenantId;
     private final String fixtureId;
     private final JobStatus status;
     private final Integer pageCount;
 
-    public Job(UUID id, String fixtureId, JobStatus status, Integer pageCount) {
+    public Job(UUID id, UUID tenantId, String fixtureId, JobStatus status, Integer pageCount) {
         this.id = Objects.requireNonNull(id);
+        this.tenantId = Objects.requireNonNull(tenantId);
         this.fixtureId = Objects.requireNonNull(fixtureId);
         this.status = Objects.requireNonNull(status);
         this.pageCount = pageCount;
@@ -18,6 +20,10 @@ public final class Job {
 
     public UUID id() {
         return id;
+    }
+
+    public UUID tenantId() {
+        return tenantId;
     }
 
     public String fixtureId() {

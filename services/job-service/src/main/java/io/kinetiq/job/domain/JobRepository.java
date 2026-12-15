@@ -9,7 +9,7 @@ public interface JobRepository {
 
     Optional<Job> claimQueued();
 
-    boolean completePdf(UUID id, int pageCount);
+    boolean completePdf(UUID tenant, UUID id, int pageCount);
 
     Optional<Job> find(UUID tenant, UUID id);
 }
