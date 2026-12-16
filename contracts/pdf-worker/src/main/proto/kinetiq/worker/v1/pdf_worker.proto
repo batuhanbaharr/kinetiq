@@ -1,0 +1,42 @@
+syntax = "proto3";
+
+package kinetiq.worker.v1;
+
+option java_package = "io.kinetiq.worker.v1";
+option java_multiple_files = true;
+
+service PdfWorkerService {
+  // A lost response can leave the claimed job running. Do not retry blindly.
+  rpc ClaimPdfJob(ClaimPdfJobRequest) returns (ClaimPdfJobResponse);
+  rpc CompletePdfJob(CompletePdfJobRequest) returns (CompletePdfJobResponse);
+}
+
+message ClaimPdfJobRequest {}
+
+message ClaimPdfJobResponse {
+  // Absent when no eligible PDF job is available.
+  ClaimedPdfJob job = 1;
+}
+
+message ClaimedPdfJob {
+  string tenant_id = 1;
+  string job_id = 2;
+  string fixture_id = 3;
+}
+
+message CompletePdfJobRequest {
+  string tenant_id = 1;
+  string job_id = 2;
+  int32 page_count = 3;
+}
+
+message CompletePdfJobResponse {
+  enum Outcome {
+    OUTCOME_UNSPECIFIED = 0;
+    ACCEPTED = 1;
+    // No transition occurred, including when a previous report already won.
+    NOT_APPLIED = 2;
+  }
+
+  Outcome outcome = 1;
+}
