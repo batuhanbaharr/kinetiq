@@ -34,7 +34,7 @@ This module defines the contract only. The Job Service does not serve these RPCs
 
 ## Applying Designing Data-Intensive Applications
 
-Two PostgreSQL integration tests exercise queue contention and rollback. While one transaction holds the only queued job, a competing claim returns empty. If the claiming transaction rolls back, the job can be claimed again.
+PostgreSQL integration tests exercise both general and PDF claims. `ClaimJobHandler.handle()` accepts either fixture. `handlePdf()` filters for `sample-pdf` before locking, leaving images available to general claimants. While one transaction holds the only queued job, a competing claim returns empty. If the claiming transaction rolls back, the job can be claimed again.
 
 ## Build and test
 

@@ -5,6 +5,7 @@ import java.net.http.*;
 import java.time.Duration;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.function.Supplier;
 
 import io.kinetiq.job.claim.ClaimJobHandler;
 import io.kinetiq.job.complete.CompletePdfJobHandler;
@@ -212,18 +213,52 @@ class JobServiceApplicationTest {
     }
 
     @Test
-    void rolledBackClaimCanBeClaimedAgain() throws Exception {
+    void pdfClaimSkipsAnEarlierImageAndLeavesItAvailable() {
+        UUID image = new UUID(0, 1);
+        UUID pdf = new UUID(0, 2);
+        sql().update("""
+                INSERT INTO jobs (id, tenant_id, idempotency_key, fixture_id)
+                VALUES (?, ?, 'image', 'sample-image'), (?, ?, 'pdf', 'sample-pdf')
+                """, image, tenant, pdf, tenant);
+        var claims = app.getBean(ClaimJobHandler.class);
+
+        app.getBean(TransactionTemplate.class).executeWithoutResult(status -> {
+            Job winner = claims.handlePdf().orElseThrow();
+            assertThat(winner.id()).isEqualTo(pdf);
+            assertThat(winner.status()).isEqualTo(JobStatus.RUNNING);
+
+            var competitor = CompletableFuture.supplyAsync(claims::handlePdf);
+            assertThat(competitor.orTimeout(5, TimeUnit.SECONDS).join()).isEmpty();
+
+            var general = CompletableFuture.supplyAsync(claims::handle);
+            assertThat(general.orTimeout(5, TimeUnit.SECONDS).join().orElseThrow().id()).isEqualTo(image);
+        });
+    }
+
+    @Test
+    void pdfClaimLeavesAnImageOnlyQueueUntouched() throws Exception {
+        UUID id = JSON.readValue(post("image", IMAGE).body(), JobPayload.class).id();
+
+        assertThat(app.getBean(ClaimJobHandler.class).handlePdf()).isEmpty();
+
+        assertThat(JSON.readValue(get(JOBS + "/" + id).body(), JobPayload.class).state()).isEqualTo("QUEUED");
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void rolledBackClaimCanBeClaimedAgain(boolean pdfOnly) throws Exception {
         UUID id = JSON.readValue(post("rollback-claim", PDF).body(), JobPayload.class).id();
         var claims = app.getBean(ClaimJobHandler.class);
+        Supplier<Optional<Job>> claim = pdfOnly ? claims::handlePdf : claims::handle;
         var transactions = app.getBean(TransactionTemplate.class);
 
         transactions.executeWithoutResult(status -> {
-            assertThat(claims.handle().orElseThrow().id()).isEqualTo(id);
+            assertThat(claim.get().orElseThrow().id()).isEqualTo(id);
             status.setRollbackOnly();
         });
 
         assertThat(JSON.readValue(get(JOBS + "/" + id).body(), JobPayload.class).state()).isEqualTo("QUEUED");
-        Job reclaimed = claims.handle().orElseThrow();
+        Job reclaimed = claim.get().orElseThrow();
         assertThat(reclaimed.id()).isEqualTo(id);
         assertThat(reclaimed.status()).isEqualTo(JobStatus.RUNNING);
     }
