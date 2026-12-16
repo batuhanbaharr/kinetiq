@@ -24,6 +24,14 @@ Within the Job Service, packages follow use cases. The `submit` slice validates 
 
 Submission runs in one READ COMMITTED transaction. PostgreSQL enforces uniqueness on tenant and key. A losing insert reads the winner in a second statement, and the handler compares the fixture before returning. Reads use the same authoritative store. Introduce separate CQRS projections only for a concrete read workload. Keep explicit SQL for concurrency-sensitive operations such as job claims and future lease and fencing operations. Conventional persistence may use JPA behind a port when a use case warrants it.
 
+## PDF worker contract
+
+The Job Service owns the [v1 worker API](contracts/pdf-worker/src/main/proto/kinetiq/worker/v1/pdf_worker.proto). Build the contract JAR independently with `./mvnw -pl contracts/pdf-worker clean verify` on JDK 21. Maven generates Java messages and gRPC stubs under `contracts/pdf-worker/target/generated-sources/protobuf`. Edit the schema and regenerate the sources.
+
+`ClaimPdfJob` returns a job with tenant and job UUIDs and a fixture ID, or omits the job when no PDF is available. `CompletePdfJob` takes those UUIDs and a positive page count. Only `ACCEPTED` confirms a new transition. `NOT_APPLIED` also covers repeats. A timeout leaves the outcome uncertain, so callers must avoid blindly replaying claims.
+
+This module defines the contract only. The Job Service does not serve these RPCs yet.
+
 ## Applying Designing Data-Intensive Applications
 
 Two PostgreSQL integration tests exercise queue contention and rollback. While one transaction holds the only queued job, a competing claim returns empty. If the claiming transaction rolls back, the job can be claimed again.
