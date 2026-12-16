@@ -41,10 +41,20 @@ class PostgresJobRepository implements JobRepository {
 
     @Override
     public Optional<Job> claimQueued() {
+        return claimQueued(false);
+    }
+
+    @Override
+    public Optional<Job> claimQueuedPdf() {
+        return claimQueued(true);
+    }
+
+    private Optional<Job> claimQueued(boolean pdfOnly) {
         return jdbc.sql("""
                 WITH candidate AS (
                     SELECT id FROM jobs
                     WHERE state = 'QUEUED'
+                      AND (NOT ? OR fixture_id = 'sample-pdf')
                     ORDER BY id
                     LIMIT 1
                     FOR UPDATE SKIP LOCKED
@@ -54,7 +64,7 @@ class PostgresJobRepository implements JobRepository {
                 FROM candidate
                 WHERE job.id = candidate.id
                 RETURNING job.id, job.tenant_id, job.fixture_id, job.state AS status, job.page_count
-                """).query(JOB).optional();
+                """).param(pdfOnly).query(JOB).optional();
     }
 
     @Override
