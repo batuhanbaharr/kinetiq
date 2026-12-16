@@ -21,6 +21,7 @@
     </properties>
 
     <modules>
+        <module>contracts/pdf-worker</module>
         <module>services/job-service</module>
     </modules>
 </project>
