@@ -2,7 +2,7 @@
 
 Kinetiq is a greenfield distributed workload execution platform for asynchronous document and digital asset processing.
 
-The Job Service supports idempotent fixture submission and tenant-scoped lookup. A local gRPC API claims PDF jobs and records page counts. There is no worker or PDF parser yet.
+The Job Service supports idempotent fixture submission and tenant-scoped lookup. A local gRPC API claims PDF jobs and records page counts. The separate Worker Service counts pages in the bundled two-page `sample-pdf` using PDFBox.
 
 ## Job completion
 
@@ -13,7 +13,7 @@ A single PostgreSQL update sets `SUCCEEDED` and stores the count. The handler re
 `GET /api/v1/jobs/{id}` and matching submission retries include `pageCount` only after success. Lookup from another tenant returns 404.
 
 ```json
-{"id":"d98afaca-d092-47a2-808a-6829dd1ef867","fixtureId":"sample-pdf","state":"SUCCEEDED","pageCount":7}
+{"id":"d98afaca-d092-47a2-808a-6829dd1ef867","fixtureId":"sample-pdf","state":"SUCCEEDED","pageCount":2}
 ```
 
 ## Architecture
@@ -45,6 +45,16 @@ Use JDK 21 and a running Docker engine. On Docker Desktop with a non-default Uni
 ```sh
 ./mvnw --batch-mode --no-transfer-progress clean verify
 ```
+
+## Worker Service
+
+Build with `./mvnw -pl services/worker-service -am package`. With the dev Job Service running, start the worker in a separate terminal without database settings:
+
+```sh
+java -jar services/worker-service/target/worker-service-0.1.0-SNAPSHOT.jar
+```
+
+The worker uses the same loopback port (`KINETIQ_GRPC_PORT`, default 9090). It processes one job at a time, waits one second on an empty queue and gives each RPC five seconds. Only `ACCEPTED` prints success. RPC errors, processing failures and unconfirmed results stop the worker. Check job state before restarting. A lost claim or failed parse can leave a job `RUNNING` indefinitely. Ctrl-C signals the loop to stop and allows up to twelve seconds for shutdown.
 
 ## Run locally
 
