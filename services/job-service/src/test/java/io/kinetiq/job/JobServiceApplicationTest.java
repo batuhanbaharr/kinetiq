@@ -7,10 +7,17 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Supplier;
 
+import io.grpc.ManagedChannel;
+import io.grpc.ManagedChannelBuilder;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import io.kinetiq.job.claim.ClaimJobHandler;
 import io.kinetiq.job.complete.CompletePdfJobHandler;
 import io.kinetiq.job.domain.Job;
 import io.kinetiq.job.domain.JobStatus;
+import io.kinetiq.job.grpc.PdfWorkerServer;
+import io.kinetiq.worker.v1.*;
+import io.kinetiq.worker.v1.CompletePdfJobResponse.Outcome;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -44,6 +51,7 @@ class JobServiceApplicationTest {
     final PostgreSQLContainer db = new PostgreSQLContainer("postgres:16");
     private final UUID tenant = UUID.randomUUID();
     private final HttpClient client = HttpClient.newHttpClient();
+    private ManagedChannel channel;
     private ServletWebServerApplicationContext app;
 
     @BeforeEach
@@ -53,18 +61,33 @@ class JobServiceApplicationTest {
 
     private void start(UUID tenantId) {
         app = (ServletWebServerApplicationContext) new SpringApplicationBuilder(JobServiceApplication.class)
-                .profiles("dev").run("--server.port=0", "--kinetiq.tenant-id=" + tenantId,
+                .profiles("dev").run("--server.port=0", "--kinetiq.grpc.port=0", "--kinetiq.tenant-id=" + tenantId,
                         "--spring.datasource.url=" + db.getJdbcUrl(),
                         "--spring.datasource.username=" + db.getUsername(),
                         "--spring.datasource.password=" + db.getPassword());
     }
 
     @AfterEach
-    void stop() {
+    void stop() throws InterruptedException {
+        if (channel != null) {
+            channel.shutdownNow();
+        }
         client.close();
         if (app != null) {
             app.close();
         }
+        if (channel != null) {
+            assertThat(channel.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
+        }
+    }
+
+    private PdfWorkerServiceGrpc.PdfWorkerServiceBlockingStub worker() {
+        if (channel == null) {
+            int port = app.getBean(PdfWorkerServer.class).port();
+            channel = ManagedChannelBuilder.forAddress("127.0.0.1", port)
+                    .usePlaintext().disableRetry().build();
+        }
+        return PdfWorkerServiceGrpc.newBlockingStub(channel).withDeadlineAfter(10, TimeUnit.SECONDS);
     }
 
     private HttpRequest.Builder request(String path) {
@@ -382,6 +405,64 @@ class JobServiceApplicationTest {
                     .isInstanceOf(DataIntegrityViolationException.class)
                     .hasMessageContaining("jobs_pdf_result_check");
         }
+    }
+
+    @Test
+    void workerClaimsOnlyPdfAndRestShowsFirstAcceptedResult() throws Exception {
+        var request = ClaimPdfJobRequest.getDefaultInstance();
+        assertThat(worker().claimPdfJob(request).hasJob()).isFalse();
+        var image = post("image", IMAGE);
+        assertThat(worker().claimPdfJob(request).hasJob()).isFalse();
+        var submission = post("pdf", PDF);
+        UUID id = JSON.readValue(submission.body(), JobPayload.class).id();
+        String path = submission.headers().firstValue("Location").orElseThrow();
+
+        var claim = worker().claimPdfJob(request);
+        assertThat(claim.hasJob()).isTrue();
+        assertThat(claim.getJob()).isEqualTo(ClaimedPdfJob.newBuilder()
+                .setTenantId(tenant.toString()).setJobId(id.toString()).setFixtureId("sample-pdf").build());
+        assertThat(worker().claimPdfJob(request).hasJob()).isFalse();
+        var imagePath = image.headers().firstValue("Location").orElseThrow();
+        assertThat(JSON.readValue(get(imagePath).body(), JobPayload.class).state()).isEqualTo("QUEUED");
+
+        var report = CompletePdfJobRequest.newBuilder()
+                .setTenantId(tenant.toString()).setJobId(id.toString()).setPageCount(7).build();
+        var mismatch = report.toBuilder().setTenantId(UUID.randomUUID().toString()).build();
+        assertThat(worker().completePdfJob(mismatch).getOutcome()).isEqualTo(Outcome.NOT_APPLIED);
+        assertThat(worker().completePdfJob(report).getOutcome()).isEqualTo(Outcome.ACCEPTED);
+        assertThat(worker().completePdfJob(report).getOutcome()).isEqualTo(Outcome.NOT_APPLIED);
+        var conflict = report.toBuilder().setPageCount(99).build();
+        assertThat(worker().completePdfJob(conflict).getOutcome()).isEqualTo(Outcome.NOT_APPLIED);
+        var result = get(path);
+        assertThat(result.statusCode()).isEqualTo(200);
+        assertThat(JSON.readValue(result.body(), JobPayload.class))
+                .isEqualTo(new JobPayload(id, "sample-pdf", "SUCCEEDED", 7));
+    }
+
+    @Test
+    void workerValidatesBeforeOpeningTransactionsAndHidesDatabaseFailures() {
+        var valid = CompletePdfJobRequest.newBuilder().setTenantId(tenant.toString())
+                .setJobId(UUID.randomUUID().toString()).setPageCount(1).build();
+        db.stop();
+        for (var invalid : List.of(
+                valid.toBuilder().clearTenantId().build(),
+                valid.toBuilder().setTenantId("1-2-3-4-5").build(),
+                valid.toBuilder().clearJobId().build(),
+                valid.toBuilder().setJobId("invalid").build(),
+                valid.toBuilder().setPageCount(0).build(),
+                valid.toBuilder().setPageCount(-1).build())) {
+            var failure = Assertions.assertThrows(StatusRuntimeException.class, () -> worker().completePdfJob(invalid));
+            assertThat(failure.getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT);
+        }
+
+        assertUnavailable(() -> worker().claimPdfJob(ClaimPdfJobRequest.getDefaultInstance()));
+        assertUnavailable(() -> worker().completePdfJob(valid));
+    }
+
+    private void assertUnavailable(Runnable call) {
+        var failure = Assertions.assertThrows(StatusRuntimeException.class, call::run);
+        assertThat(failure.getStatus().getCode()).isEqualTo(Status.Code.UNAVAILABLE);
+        assertThat(failure.getStatus().getDescription()).isEqualTo("Job storage unavailable");
     }
 
     @Test
