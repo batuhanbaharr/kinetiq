@@ -2,7 +2,7 @@
 
 Kinetiq is a greenfield distributed workload execution platform for asynchronous document and digital asset processing.
 
-The Job Service supports idempotent fixture submission and tenant-scoped lookup. Internal operations claim queued jobs and record PDF page counts. There is no worker or PDF parser yet.
+The Job Service supports idempotent fixture submission and tenant-scoped lookup. A local gRPC API claims PDF jobs and records page counts. There is no worker or PDF parser yet.
 
 ## Job completion
 
@@ -30,7 +30,9 @@ The Job Service owns the [v1 worker API](contracts/pdf-worker/src/main/proto/kin
 
 `ClaimPdfJob` returns a job with tenant and job UUIDs and a fixture ID, or omits the job when no PDF is available. `CompletePdfJob` takes those UUIDs and a positive page count. Only `ACCEPTED` confirms a new transition. `NOT_APPLIED` also covers repeats. A timeout leaves the outcome uncertain, so callers must avoid blindly replaying claims.
 
-This module defines the contract only. The Job Service does not serve these RPCs yet.
+With the dev profile the Job Service serves plaintext gRPC on `127.0.0.1:9090` (override the port with `KINETIQ_GRPC_PORT`). Use a trusted local client with a deadline per call. Check `hasJob()` before reading the job. Invalid UUIDs and nonpositive counts return `INVALID_ARGUMENT`. Unavailable storage returns `UNAVAILABLE`, and unexpected failures return `INTERNAL`.
+
+The worker API has no authentication. It claims across tenants and requires the claimed tenant and job IDs for completion. The configured dev tenant applies to REST only.
 
 ## Applying Designing Data-Intensive Applications
 
@@ -54,7 +56,7 @@ docker compose up -d --wait postgres
 java -jar services/job-service/target/job-service-0.1.0-SNAPSHOT.jar --spring.profiles.active=dev
 ```
 
-The dev profile binds to loopback and assigns every request to the configured tenant. Use it only for trusted local development. Submit a fixture (`sample-pdf` or `sample-image`) and GET the returned `Location` on the same server:
+The dev profile binds to loopback and assigns every REST job request to the configured tenant. Use it only for trusted local development. Submit a fixture (`sample-pdf` or `sample-image`) and GET the returned `Location` on the same server:
 
 ```sh
 curl -i http://127.0.0.1:8080/api/v1/jobs -H 'Content-Type: application/json' \
