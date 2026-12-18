@@ -16,10 +16,13 @@ public class CompletePdfJobHandler {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public boolean handle(UUID tenant, UUID id, int pageCount) {
+    public boolean handle(UUID tenant, UUID id, long fencingToken, int pageCount) {
+        if (fencingToken < 1) {
+            throw new IllegalArgumentException("Fencing token must be positive");
+        }
         if (pageCount < 1) {
             throw new IllegalArgumentException("Page count must be positive");
         }
-        return jobs.completePdf(tenant, id, pageCount);
+        return jobs.completePdf(tenant, id, fencingToken, pageCount);
     }
 }

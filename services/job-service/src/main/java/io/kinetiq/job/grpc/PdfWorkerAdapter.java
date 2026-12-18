@@ -32,10 +32,11 @@ class PdfWorkerAdapter extends PdfWorkerServiceGrpc.PdfWorkerServiceImplBase {
     public void claimPdfJob(ClaimPdfJobRequest request, StreamObserver<ClaimPdfJobResponse> observer) {
         respond(observer, () -> {
             var response = ClaimPdfJobResponse.newBuilder();
-            claims.handlePdf().ifPresent(job -> response.setJob(ClaimedPdfJob.newBuilder()
-                    .setTenantId(job.tenantId().toString())
-                    .setJobId(job.id().toString())
-                    .setFixtureId(job.fixtureId())));
+            claims.handlePdf().ifPresent(claim -> response.setJob(ClaimedPdfJob.newBuilder()
+                    .setTenantId(claim.job().tenantId().toString())
+                    .setJobId(claim.job().id().toString())
+                    .setFixtureId(claim.job().fixtureId())
+                    .setFencingToken(claim.fencingToken())));
             return response.build();
         });
     }
@@ -51,6 +52,11 @@ class PdfWorkerAdapter extends PdfWorkerServiceGrpc.PdfWorkerServiceImplBase {
             observer.onError(Status.INVALID_ARGUMENT.withDescription("Expected tenant and job UUIDs").asRuntimeException());
             return;
         }
+        long token = request.getFencingToken();
+        if (token < 1) {
+            observer.onError(Status.INVALID_ARGUMENT.withDescription("Fencing token must be positive").asRuntimeException());
+            return;
+        }
         int pages = request.getPageCount();
         if (pages < 1) {
             observer.onError(Status.INVALID_ARGUMENT.withDescription("Page count must be positive").asRuntimeException());
@@ -58,7 +64,7 @@ class PdfWorkerAdapter extends PdfWorkerServiceGrpc.PdfWorkerServiceImplBase {
         }
 
         respond(observer, () -> {
-            boolean applied = completions.handle(tenant, id, pages);
+            boolean applied = completions.handle(tenant, id, token, pages);
             return CompletePdfJobResponse.newBuilder()
                     .setOutcome(applied ? Outcome.ACCEPTED : Outcome.NOT_APPLIED)
                     .build();
