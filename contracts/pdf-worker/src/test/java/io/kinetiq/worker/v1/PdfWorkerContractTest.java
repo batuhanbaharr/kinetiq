@@ -29,6 +29,7 @@ class PdfWorkerContractTest {
                 .setTenantId("9cfaf222-e08c-443c-b528-868f91c20542")
                 .setJobId("d98afaca-d092-47a2-808a-6829dd1ef867")
                 .setFixtureId("sample-pdf")
+                .setFencingToken(5_000_000_000L)
                 .build();
         var response = ClaimPdfJobResponse.newBuilder().setJob(job).build();
         var claim = ClaimPdfJobResponse.parseFrom(response.toByteArray());
@@ -43,6 +44,7 @@ class PdfWorkerContractTest {
                 .setTenantId("9cfaf222-e08c-443c-b528-868f91c20542")
                 .setJobId("d98afaca-d092-47a2-808a-6829dd1ef867")
                 .setPageCount(7)
+                .setFencingToken(5_000_000_000L)
                 .build();
 
         assertEquals(report, CompletePdfJobRequest.parseFrom(report.toByteArray()));

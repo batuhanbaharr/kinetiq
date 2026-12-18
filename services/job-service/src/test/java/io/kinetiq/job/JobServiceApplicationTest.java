@@ -14,6 +14,7 @@ import io.grpc.StatusRuntimeException;
 import io.kinetiq.job.claim.ClaimJobHandler;
 import io.kinetiq.job.complete.CompletePdfJobHandler;
 import io.kinetiq.job.domain.Job;
+import io.kinetiq.job.domain.JobClaim;
 import io.kinetiq.job.domain.JobStatus;
 import io.kinetiq.job.grpc.PdfWorkerServer;
 import io.kinetiq.worker.v1.*;
@@ -223,7 +224,7 @@ class JobServiceApplicationTest {
         var transactions = app.getBean(TransactionTemplate.class);
 
         transactions.executeWithoutResult(status -> {
-            Job winner = claims.handle().orElseThrow();
+            Job winner = claims.handle().orElseThrow().job();
             assertThat(winner.tenantId()).isEqualTo(tenant);
             assertThat(winner.id()).isEqualTo(id);
             assertThat(winner.status()).isEqualTo(JobStatus.RUNNING);
@@ -246,7 +247,7 @@ class JobServiceApplicationTest {
         var claims = app.getBean(ClaimJobHandler.class);
 
         app.getBean(TransactionTemplate.class).executeWithoutResult(status -> {
-            Job winner = claims.handlePdf().orElseThrow();
+            Job winner = claims.handlePdf().orElseThrow().job();
             assertThat(winner.id()).isEqualTo(pdf);
             assertThat(winner.status()).isEqualTo(JobStatus.RUNNING);
 
@@ -254,7 +255,7 @@ class JobServiceApplicationTest {
             assertThat(competitor.orTimeout(5, TimeUnit.SECONDS).join()).isEmpty();
 
             var general = CompletableFuture.supplyAsync(claims::handle);
-            assertThat(general.orTimeout(5, TimeUnit.SECONDS).join().orElseThrow().id()).isEqualTo(image);
+            assertThat(general.orTimeout(5, TimeUnit.SECONDS).join().orElseThrow().job().id()).isEqualTo(image);
         });
     }
 
@@ -272,16 +273,16 @@ class JobServiceApplicationTest {
     void rolledBackClaimCanBeClaimedAgain(boolean pdfOnly) throws Exception {
         UUID id = JSON.readValue(post("rollback-claim", PDF).body(), JobPayload.class).id();
         var claims = app.getBean(ClaimJobHandler.class);
-        Supplier<Optional<Job>> claim = pdfOnly ? claims::handlePdf : claims::handle;
+        Supplier<Optional<JobClaim>> claim = pdfOnly ? claims::handlePdf : claims::handle;
         var transactions = app.getBean(TransactionTemplate.class);
 
         transactions.executeWithoutResult(status -> {
-            assertThat(claim.get().orElseThrow().id()).isEqualTo(id);
+            assertThat(claim.get().orElseThrow().job().id()).isEqualTo(id);
             status.setRollbackOnly();
         });
 
         assertThat(JSON.readValue(get(JOBS + "/" + id).body(), JobPayload.class).state()).isEqualTo("QUEUED");
-        Job reclaimed = claim.get().orElseThrow();
+        Job reclaimed = claim.get().orElseThrow().job();
         assertThat(reclaimed.id()).isEqualTo(id);
         assertThat(reclaimed.status()).isEqualTo(JobStatus.RUNNING);
     }
@@ -293,18 +294,19 @@ class JobServiceApplicationTest {
         String path = submission.headers().firstValue("Location").orElseThrow();
         var completions = app.getBean(CompletePdfJobHandler.class);
 
-        assertThat(completions.handle(tenant, id, 7)).isFalse();
+        assertThat(completions.handle(tenant, id, 1, 7)).isFalse();
         assertThat(JSON.readValue(get(path).body(), JobPayload.class))
                 .isEqualTo(new JobPayload(id, "sample-pdf", "QUEUED", null));
-        assertThat(app.getBean(ClaimJobHandler.class).handle().orElseThrow().id()).isEqualTo(id);
-        assertThatIllegalArgumentException().isThrownBy(() -> completions.handle(tenant, id, 0));
-        assertThatIllegalArgumentException().isThrownBy(() -> completions.handle(tenant, id, -1));
-        assertThat(completions.handle(UUID.randomUUID(), id, 7)).isFalse();
+        var claim = app.getBean(ClaimJobHandler.class).handle().orElseThrow();
+        assertThat(claim.job().id()).isEqualTo(id);
+        assertThatIllegalArgumentException().isThrownBy(() -> completions.handle(tenant, id, claim.fencingToken(), 0));
+        assertThatIllegalArgumentException().isThrownBy(() -> completions.handle(tenant, id, claim.fencingToken(), -1));
+        assertThat(completions.handle(UUID.randomUUID(), id, claim.fencingToken(), 7)).isFalse();
         assertThat(JSON.readValue(get(path).body(), JobPayload.class))
                 .isEqualTo(new JobPayload(id, "sample-pdf", "RUNNING", null));
-        assertThat(completions.handle(tenant, id, 7)).isTrue();
-        assertThat(completions.handle(tenant, id, 7)).isFalse();
-        assertThat(completions.handle(tenant, id, 99)).isFalse();
+        assertThat(completions.handle(tenant, id, claim.fencingToken(), 7)).isTrue();
+        assertThat(completions.handle(tenant, id, claim.fencingToken(), 7)).isFalse();
+        assertThat(completions.handle(tenant, id, claim.fencingToken(), 99)).isFalse();
 
         app.close();
         start(tenant);
@@ -323,10 +325,11 @@ class JobServiceApplicationTest {
     @Test
     void runningImageAndMissingJobCannotAcceptPdfResults() throws Exception {
         UUID id = JSON.readValue(post("image", IMAGE).body(), JobPayload.class).id();
-        assertThat(app.getBean(ClaimJobHandler.class).handle().orElseThrow().id()).isEqualTo(id);
+        var claim = app.getBean(ClaimJobHandler.class).handle().orElseThrow();
+        assertThat(claim.job().id()).isEqualTo(id);
         var completions = app.getBean(CompletePdfJobHandler.class);
-        assertThat(completions.handle(tenant, UUID.randomUUID(), 3)).isFalse();
-        assertThat(completions.handle(tenant, id, 3)).isFalse();
+        assertThat(completions.handle(tenant, UUID.randomUUID(), claim.fencingToken(), 3)).isFalse();
+        assertThat(completions.handle(tenant, id, claim.fencingToken(), 3)).isFalse();
         var response = get(JOBS + "/" + id);
         assertThat(JSON.readValue(response.body(), JobPayload.class))
                 .isEqualTo(new JobPayload(id, "sample-image", "RUNNING", null));
@@ -334,19 +337,39 @@ class JobServiceApplicationTest {
     }
 
     @Test
+    void onlyTheCurrentUnexpiredClaimCanComplete() throws Exception {
+        post("lease", PDF);
+        var claims = app.getBean(ClaimJobHandler.class);
+        var completions = app.getBean(CompletePdfJobHandler.class);
+        sql().update("UPDATE jobs SET fencing_token = 7");
+        var claim = claims.handlePdf().orElseThrow();
+        UUID id = claim.job().id();
+        assertThat(claim.fencingToken()).isEqualTo(8);
+        assertThat(completions.handle(tenant, id, 7, 3)).isFalse();
+        assertThatIllegalArgumentException().isThrownBy(() -> completions.handle(tenant, id, 0, 3));
+
+        sql().update("UPDATE jobs SET lease_expires_at = clock_timestamp() WHERE id = ?", id);
+        assertThat(completions.handle(tenant, id, 8, 3)).isFalse();
+        assertThat(claims.handlePdf()).isEmpty();
+        assertThat(JSON.readValue(get(JOBS + "/" + id).body(), JobPayload.class))
+                .isEqualTo(new JobPayload(id, "sample-pdf", "RUNNING", null));
+    }
+
+    @Test
     void competingPdfReportsKeepTheWinningPageCount() throws Exception {
         UUID id = JSON.readValue(post("race", PDF).body(), JobPayload.class).id();
-        assertThat(app.getBean(ClaimJobHandler.class).handle().orElseThrow().id()).isEqualTo(id);
+        var claim = app.getBean(ClaimJobHandler.class).handle().orElseThrow();
+        assertThat(claim.job().id()).isEqualTo(id);
         var completions = app.getBean(CompletePdfJobHandler.class);
         var start = new CyclicBarrier(2);
         try (var pool = Executors.newVirtualThreadPerTaskExecutor()) {
             var first = pool.submit(() -> {
                 start.await(5, TimeUnit.SECONDS);
-                return completions.handle(tenant, id, 3);
+                return completions.handle(tenant, id, claim.fencingToken(), 3);
             });
             var second = pool.submit(() -> {
                 start.await(5, TimeUnit.SECONDS);
-                return completions.handle(tenant, id, 8);
+                return completions.handle(tenant, id, claim.fencingToken(), 8);
             });
             boolean firstWon = first.get(10, TimeUnit.SECONDS);
             assertThat(second.get(10, TimeUnit.SECONDS)).isNotEqualTo(firstWon);
@@ -359,21 +382,14 @@ class JobServiceApplicationTest {
     @ValueSource(booleans = {false, true})
     void waitingReportWinsOnlyIfFirstTransactionRollsBack(boolean rollback) throws Exception {
         post("waiting-report", PDF);
-        Job job = app.getBean(ClaimJobHandler.class).handle().orElseThrow();
+        var claim = app.getBean(ClaimJobHandler.class).handle().orElseThrow();
+        Job job = claim.job();
         var completions = app.getBean(CompletePdfJobHandler.class);
         var transactions = app.getBean(TransactionTemplate.class);
-        var jdbc = sql();
 
         var waiting = transactions.execute(status -> {
-            assertThat(completions.handle(job.tenantId(), job.id(), 3)).isTrue();
-            int holder = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
-            var report = CompletableFuture.supplyAsync(() -> completions.handle(job.tenantId(), job.id(), 8));
-            await().atMost(Duration.ofSeconds(5)).until(() -> jdbc.queryForObject("""
-                    SELECT EXISTS (
-                        SELECT FROM pg_stat_activity
-                        WHERE ? = ANY(pg_blocking_pids(pid))
-                    )
-                    """, Boolean.class, holder));
+            assertThat(completions.handle(job.tenantId(), job.id(), claim.fencingToken(), 3)).isTrue();
+            var report = startBlockedReport(claim);
             if (rollback) {
                 status.setRollbackOnly();
             }
@@ -383,6 +399,39 @@ class JobServiceApplicationTest {
         assertThat(waiting.get(5, TimeUnit.SECONDS)).isEqualTo(rollback);
         assertThat(JSON.readValue(get(JOBS + "/" + job.id()).body(), JobPayload.class))
                 .isEqualTo(new JobPayload(job.id(), "sample-pdf", "SUCCEEDED", rollback ? 8 : 3));
+    }
+
+    @Test
+    void reportCannotOutwaitItsLease() throws Exception {
+        post("blocked", PDF);
+        var claim = app.getBean(ClaimJobHandler.class).handlePdf().orElseThrow();
+        var jdbc = sql();
+        jdbc.update("UPDATE jobs SET lease_expires_at = clock_timestamp() + interval '3 seconds'");
+        var waiting = app.getBean(TransactionTemplate.class).execute(status -> {
+            jdbc.queryForObject("SELECT id FROM jobs FOR UPDATE", UUID.class);
+            var report = startBlockedReport(claim);
+            String expired = "SELECT lease_expires_at <= clock_timestamp() FROM jobs";
+            assertThat(jdbc.queryForObject(expired, Boolean.class)).isFalse();
+            await().atMost(Duration.ofSeconds(5)).until(() -> jdbc.queryForObject(expired, Boolean.class));
+            return report;
+        });
+        assertThat(waiting.get(5, TimeUnit.SECONDS)).isFalse();
+    }
+
+    private CompletableFuture<Boolean> startBlockedReport(JobClaim claim) {
+        var jdbc = sql();
+        Job job = claim.job();
+        var completions = app.getBean(CompletePdfJobHandler.class);
+        int holder = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
+        var report = CompletableFuture.supplyAsync(() ->
+                completions.handle(job.tenantId(), job.id(), claim.fencingToken(), 8));
+        await().atMost(Duration.ofSeconds(5)).until(() -> jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT FROM pg_stat_activity
+                    WHERE ? = ANY(pg_blocking_pids(pid))
+                )
+                """, Boolean.class, holder));
+        return report;
     }
 
     @Test
@@ -405,6 +454,20 @@ class JobServiceApplicationTest {
                     .isInstanceOf(DataIntegrityViolationException.class)
                     .hasMessageContaining("jobs_pdf_result_check");
         }
+
+        sql().update("""
+                INSERT INTO upgrade.jobs (id, tenant_id, idempotency_key, fixture_id, state, page_count)
+                VALUES (?, ?, 'done', 'sample-pdf', 'SUCCEEDED', 2)
+                """, UUID.randomUUID(), tenant);
+        migrations.target("4").load().migrate();
+        assertThat(sql().queryForList("""
+                SELECT state FROM upgrade.jobs WHERE fencing_token = 0 AND (
+                    (state = 'RUNNING' AND lease_expires_at <= clock_timestamp())
+                    OR (state = 'QUEUED' AND lease_expires_at IS NULL)
+                    OR (state = 'SUCCEEDED' AND page_count = 2 AND lease_expires_at IS NULL))
+                """, String.class)).containsExactlyInAnyOrder("QUEUED", "RUNNING", "SUCCEEDED");
+        assertThatThrownBy(() -> sql().update("UPDATE upgrade.jobs SET state = 'RUNNING' WHERE state = 'QUEUED'"))
+                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("jobs_lease_check");
     }
 
     @Test
@@ -420,13 +483,17 @@ class JobServiceApplicationTest {
         var claim = worker().claimPdfJob(request);
         assertThat(claim.hasJob()).isTrue();
         assertThat(claim.getJob()).isEqualTo(ClaimedPdfJob.newBuilder()
-                .setTenantId(tenant.toString()).setJobId(id.toString()).setFixtureId("sample-pdf").build());
+                .setTenantId(tenant.toString()).setJobId(id.toString()).setFixtureId("sample-pdf")
+                .setFencingToken(1).build());
         assertThat(worker().claimPdfJob(request).hasJob()).isFalse();
         var imagePath = image.headers().firstValue("Location").orElseThrow();
         assertThat(JSON.readValue(get(imagePath).body(), JobPayload.class).state()).isEqualTo("QUEUED");
 
         var report = CompletePdfJobRequest.newBuilder()
-                .setTenantId(tenant.toString()).setJobId(id.toString()).setPageCount(7).build();
+                .setTenantId(tenant.toString()).setJobId(id.toString()).setPageCount(7)
+                .setFencingToken(claim.getJob().getFencingToken()).build();
+        var stale = report.toBuilder().setFencingToken(2).build();
+        assertThat(worker().completePdfJob(stale).getOutcome()).isEqualTo(Outcome.NOT_APPLIED);
         var mismatch = report.toBuilder().setTenantId(UUID.randomUUID().toString()).build();
         assertThat(worker().completePdfJob(mismatch).getOutcome()).isEqualTo(Outcome.NOT_APPLIED);
         assertThat(worker().completePdfJob(report).getOutcome()).isEqualTo(Outcome.ACCEPTED);
@@ -442,9 +509,11 @@ class JobServiceApplicationTest {
     @Test
     void workerValidatesBeforeOpeningTransactionsAndHidesDatabaseFailures() {
         var valid = CompletePdfJobRequest.newBuilder().setTenantId(tenant.toString())
-                .setJobId(UUID.randomUUID().toString()).setPageCount(1).build();
+                .setJobId(UUID.randomUUID().toString()).setPageCount(1).setFencingToken(1).build();
         db.stop();
         for (var invalid : List.of(
+                valid.toBuilder().clearFencingToken().build(),
+                valid.toBuilder().setFencingToken(-1).build(),
                 valid.toBuilder().clearTenantId().build(),
                 valid.toBuilder().setTenantId("1-2-3-4-5").build(),
                 valid.toBuilder().clearJobId().build(),

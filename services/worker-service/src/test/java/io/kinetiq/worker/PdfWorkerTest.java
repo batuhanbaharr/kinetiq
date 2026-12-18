@@ -28,7 +28,7 @@ class PdfWorkerTest extends PdfWorkerServiceGrpc.PdfWorkerServiceImplBase {
     private final ClaimedPdfJob job = ClaimedPdfJob.newBuilder()
             .setTenantId("9cfaf222-e08c-443c-b528-868f91c20542")
             .setJobId("d98afaca-d092-47a2-808a-6829dd1ef867")
-            .setFixtureId("sample-pdf").build();
+            .setFixtureId("sample-pdf").setFencingToken(5_000_000_000L).build();
     private ClaimPdfJobResponse claim = ClaimPdfJobResponse.newBuilder().setJob(job).build();
     private Outcome outcome = Outcome.ACCEPTED;
     private boolean loseClaim;
@@ -86,6 +86,7 @@ class PdfWorkerTest extends PdfWorkerServiceGrpc.PdfWorkerServiceImplBase {
         assertEquals(1, reports);
         assertEquals(job.getTenantId(), report.getTenantId());
         assertEquals(job.getJobId(), report.getJobId());
+        assertEquals(job.getFencingToken(), report.getFencingToken());
         assertEquals(2, report.getPageCount());
     }
 
@@ -93,6 +94,13 @@ class PdfWorkerTest extends PdfWorkerServiceGrpc.PdfWorkerServiceImplBase {
     void emptyQueueSignalsIdleWithoutCompletion() throws IOException {
         claim = ClaimPdfJobResponse.getDefaultInstance();
         assertFalse(worker.processNext());
+        assertEquals(0, reports);
+    }
+
+    @Test
+    void missingTokenStopsBeforeCompletion() {
+        claim = claim.toBuilder().setJob(job.toBuilder().clearFencingToken()).build();
+        assertThrows(IllegalStateException.class, worker::processNext);
         assertEquals(0, reports);
     }
 

@@ -4,6 +4,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import io.kinetiq.job.domain.Job;
+import io.kinetiq.job.domain.JobClaim;
 import io.kinetiq.job.domain.JobRepository;
 import org.springframework.jdbc.core.DataClassRowMapper;
 import org.springframework.jdbc.core.RowMapper;
@@ -40,16 +41,16 @@ class PostgresJobRepository implements JobRepository {
     }
 
     @Override
-    public Optional<Job> claimQueued() {
+    public Optional<JobClaim> claimQueued() {
         return claimQueued(false);
     }
 
     @Override
-    public Optional<Job> claimQueuedPdf() {
+    public Optional<JobClaim> claimQueuedPdf() {
         return claimQueued(true);
     }
 
-    private Optional<Job> claimQueued(boolean pdfOnly) {
+    private Optional<JobClaim> claimQueued(boolean pdfOnly) {
         return jdbc.sql("""
                 WITH candidate AS (
                     SELECT id FROM jobs
@@ -60,19 +61,31 @@ class PostgresJobRepository implements JobRepository {
                     FOR UPDATE SKIP LOCKED
                 )
                 UPDATE jobs AS job
-                SET state = 'RUNNING'
+                SET state = 'RUNNING',
+                    fencing_token = job.fencing_token + 1,
+                    lease_expires_at = clock_timestamp() + interval '1 minute'
                 FROM candidate
                 WHERE job.id = candidate.id
-                RETURNING job.id, job.tenant_id, job.fixture_id, job.state AS status, job.page_count
-                """).param(pdfOnly).query(JOB).optional();
+                RETURNING job.id, job.tenant_id, job.fixture_id, job.state AS status, job.page_count,
+                          job.fencing_token
+                """).param(pdfOnly)
+                .query((rs, row) -> new JobClaim(JOB.mapRow(rs, row), rs.getLong("fencing_token")))
+                .optional();
     }
 
     @Override
-    public boolean completePdf(UUID tenant, UUID id, int pageCount) {
+    public boolean completePdf(UUID tenant, UUID id, long fencingToken, int pageCount) {
         return jdbc.sql("""
-                UPDATE jobs SET state = 'SUCCEEDED', page_count = ?
-                WHERE tenant_id = ? AND id = ? AND state = 'RUNNING' AND fixture_id = 'sample-pdf'
-                """).params(pageCount, tenant, id).update() == 1;
+                WITH owned AS (
+                    SELECT id, lease_expires_at FROM jobs
+                    WHERE tenant_id = ? AND id = ? AND state = 'RUNNING' AND fixture_id = 'sample-pdf'
+                      AND fencing_token = ? AND fencing_token > 0
+                    FOR UPDATE
+                )
+                UPDATE jobs AS job SET state = 'SUCCEEDED', page_count = ?, lease_expires_at = NULL
+                FROM owned
+                WHERE job.id = owned.id AND owned.lease_expires_at > clock_timestamp()
+                """).params(tenant, id, fencingToken, pageCount).update() == 1;
     }
 
     @Override

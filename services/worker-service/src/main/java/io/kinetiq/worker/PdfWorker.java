@@ -24,10 +24,14 @@ final class PdfWorker {
         }
 
         var job = claim.getJob();
+        if (job.getFencingToken() < 1) {
+            throw new IllegalStateException("Missing execution token for " + job.getJobId());
+        }
         int pages = countPages(job.getFixtureId());
         var request = CompletePdfJobRequest.newBuilder()
                 .setTenantId(job.getTenantId())
                 .setJobId(job.getJobId())
+                .setFencingToken(job.getFencingToken())
                 .setPageCount(pages)
                 .build();
         var outcome = stub.withDeadlineAfter(5, TimeUnit.SECONDS)

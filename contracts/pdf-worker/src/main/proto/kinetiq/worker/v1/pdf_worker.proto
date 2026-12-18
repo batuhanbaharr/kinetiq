@@ -22,12 +22,16 @@ message ClaimedPdfJob {
   string tenant_id = 1;
   string job_id = 2;
   string fixture_id = 3;
+  // Positive per-job generation. Echo it unchanged on completion.
+  int64 fencing_token = 4;
 }
 
 message CompletePdfJobRequest {
   string tenant_id = 1;
   string job_id = 2;
   int32 page_count = 3;
+  // Required for completion. Zero (including an omitted field) is invalid.
+  int64 fencing_token = 4;
 }
 
 message CompletePdfJobResponse {

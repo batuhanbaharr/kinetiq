@@ -2,7 +2,7 @@ package io.kinetiq.job.claim;
 
 import java.util.Optional;
 
-import io.kinetiq.job.domain.Job;
+import io.kinetiq.job.domain.JobClaim;
 import io.kinetiq.job.domain.JobRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -17,12 +17,12 @@ public class ClaimJobHandler {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public Optional<Job> handle() {
+    public Optional<JobClaim> handle() {
         return jobs.claimQueued();
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public Optional<Job> handlePdf() {
+    public Optional<JobClaim> handlePdf() {
         return jobs.claimQueuedPdf();
     }
 }
