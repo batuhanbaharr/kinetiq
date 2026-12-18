@@ -46,6 +46,14 @@ Use JDK 21 and a running Docker engine. On Docker Desktop with a non-default Uni
 ./mvnw --batch-mode --no-transfer-progress clean verify
 ```
 
+### Verify PDF processing across both services
+
+Run the build above from the repository root. To limit the reactor to the workflow and its prerequisites, run `./mvnw -pl end-to-end -am clean verify`. No Compose stack, running services or local database credentials are required.
+
+Failsafe runs `PdfWorkflowIT` against the packaged Job Service and Worker Service in separate JVMs. Testcontainers provides fresh PostgreSQL 16 storage. The test selects loopback ports, waits up to 60 seconds for Job Service health, then starts the worker. It submits the fixture ID `sample-pdf` over REST and polls the returned `Location` for up to 30 seconds. The worker claims and completes the job over gRPC using the PDF bundled in its JAR.
+
+Look for one passing `io.kinetiq.PdfWorkflowIT` and `BUILD SUCCESS`. The test checks that the same job reaches `SUCCEEDED` with `pageCount` equal to 2. It stops both processes and removes the database on success or failure. For diagnostics, see `end-to-end/target/failsafe-reports/`, `end-to-end/target/job-service.log` and `end-to-end/target/worker-service.log` before the next clean build.
+
 ## Worker Service
 
 Build with `./mvnw -pl services/worker-service -am package`. With the dev Job Service running, start the worker in a separate terminal without database settings:
