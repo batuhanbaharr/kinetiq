@@ -4,9 +4,11 @@ Kinetiq is a greenfield distributed workload execution platform for asynchronous
 
 The Job Service supports idempotent fixture submission and tenant-scoped lookup. A local gRPC API claims PDF jobs and records page counts. The separate Worker Service counts pages in the bundled two-page `sample-pdf` using PDFBox.
 
-## Job completion
+## Job claims and completion
 
-Claiming moves one job from `QUEUED` to `RUNNING`, increments its fencing token and starts a one-minute lease on the PostgreSQL clock. For a running `sample-pdf`, call `CompletePdfJobHandler.handle(tenant, id, fencingToken, pageCount)` with the token from that claim. Nonpositive tokens or counts raise `IllegalArgumentException`. Claim and completion have no HTTP endpoints.
+A claim starts a `QUEUED` job or takes over a `RUNNING` job whose lease has expired. Either way, PostgreSQL sets `RUNNING`, increments the job's fencing token and grants a one-minute lease on its own clock. Expiry alone leaves the row unchanged. A later claim can recover the same job ID without a separate requeue step.
+
+For a running `sample-pdf`, call `CompletePdfJobHandler.handle(tenant, id, fencingToken, pageCount)` with the token from that claim. A previous token cannot use a new owner's live lease. Nonpositive tokens or counts raise `IllegalArgumentException`. Claim and completion have no HTTP endpoints.
 
 PostgreSQL locks the matching execution and checks that its lease is still live after any lock wait. A successful update clears the expiry, sets `SUCCEEDED` and stores the count. The handler returns `true` if it updated the row. Missing jobs, tenant mismatches, ineligible jobs and all repeats return `false`. The first committed result wins.
 
@@ -34,11 +36,13 @@ With the dev profile the Job Service serves plaintext gRPC on `127.0.0.1:9090` (
 
 The worker API has no authentication. It claims across tenants and requires the claimed tenant and job IDs and token for completion. Tokens are predictable and do not authenticate callers. The configured dev tenant applies to REST only.
 
-Drain active jobs and stop old workers before upgrading the Job Service, then start matching workers. The new v1 fields are additive on the wire, but an old worker omits the required token and a new worker stops on a tokenless claim. Migration V4 preserves existing results and marks legacy running jobs as expired. Expiry blocks completion but does not yet requeue work or change the REST state.
+Drain active jobs and stop old workers before upgrading the Job Service, then start matching workers. The new v1 fields are additive on the wire, but an old worker omits the required token and a new worker stops on a tokenless claim. Migration V4 preserves existing results and marks legacy running jobs as expired. Their first reclaim advances the token from zero to one.
 
 ## Applying Designing Data-Intensive Applications
 
-PostgreSQL integration tests exercise both general and PDF claims. `ClaimJobHandler.handle()` accepts either fixture. `handlePdf()` filters for `sample-pdf` before locking, leaving images available to general claimants. While one transaction holds the only queued job, a competing claim returns empty. If the claiming transaction rolls back, the job can be claimed again.
+`ClaimJobHandler.handle()` accepts either fixture. `handlePdf()` filters for `sample-pdf` before locking, leaving images available to general claimants. Both use `FOR UPDATE SKIP LOCKED` in a READ COMMITTED transaction. A competing claim skips locked rows and can return empty even when work exists. Rollback restores the prior state, token and deadline.
+
+The claim commits before PDF processing starts. A paused worker can resume after another worker has reclaimed the same job. Both may process it, but only the current unexpired token can save the result. External side effects need their own safeguards.
 
 ## Build and test
 
@@ -64,7 +68,7 @@ Build with `./mvnw -pl services/worker-service -am package`. With the dev Job Se
 java -jar services/worker-service/target/worker-service-0.1.0-SNAPSHOT.jar
 ```
 
-The worker uses the same loopback port (`KINETIQ_GRPC_PORT`, default 9090). It processes one job at a time, waits one second on an empty queue and gives each RPC five seconds. Only `ACCEPTED` prints success. RPC errors, processing failures and unconfirmed results stop the worker. Check job state before restarting. A lost claim or failed parse can leave a job `RUNNING` indefinitely. Ctrl-C signals the loop to stop and allows up to twelve seconds for shutdown.
+The worker uses the same loopback port (`KINETIQ_GRPC_PORT`, default 9090). It processes one job at a time, waits one second after an empty claim and gives each RPC five seconds. Only `ACCEPTED` prints success. RPC errors, processing failures and unconfirmed results stop the worker. Check job state before restarting. Recovery requires a worker to poll after expiry. Repeated failures have no retry limit yet. Ctrl-C signals the loop to stop and allows up to twelve seconds for shutdown.
 
 ## Run locally
 

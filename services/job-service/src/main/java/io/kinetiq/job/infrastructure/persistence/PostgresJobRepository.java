@@ -41,20 +41,21 @@ class PostgresJobRepository implements JobRepository {
     }
 
     @Override
-    public Optional<JobClaim> claimQueued() {
-        return claimQueued(false);
+    public Optional<JobClaim> claimNext() {
+        return claimNext(false);
     }
 
     @Override
-    public Optional<JobClaim> claimQueuedPdf() {
-        return claimQueued(true);
+    public Optional<JobClaim> claimNextPdf() {
+        return claimNext(true);
     }
 
-    private Optional<JobClaim> claimQueued(boolean pdfOnly) {
+    private Optional<JobClaim> claimNext(boolean pdfOnly) {
         return jdbc.sql("""
                 WITH candidate AS (
                     SELECT id FROM jobs
-                    WHERE state = 'QUEUED'
+                    WHERE (state = 'QUEUED'
+                           OR (state = 'RUNNING' AND lease_expires_at <= clock_timestamp()))
                       AND (NOT ? OR fixture_id = 'sample-pdf')
                     ORDER BY id
                     LIMIT 1
