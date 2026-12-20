@@ -236,8 +236,9 @@ class JobServiceApplicationTest {
         assertThat(JSON.readValue(get(JOBS + "/" + id).body(), JobPayload.class).state()).isEqualTo("RUNNING");
     }
 
-    @Test
-    void pdfClaimSkipsAnEarlierImageAndLeavesItAvailable() {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void pdfClaimSkipsAnEarlierImageAndLeavesItAvailable(boolean expiredImage) {
         UUID image = new UUID(0, 1);
         UUID pdf = new UUID(0, 2);
         sql().update("""
@@ -245,6 +246,10 @@ class JobServiceApplicationTest {
                 VALUES (?, ?, 'image', 'sample-image'), (?, ?, 'pdf', 'sample-pdf')
                 """, image, tenant, pdf, tenant);
         var claims = app.getBean(ClaimJobHandler.class);
+        if (expiredImage) {
+            assertThat(claims.handle().orElseThrow().job().id()).isEqualTo(image);
+            expireLease(image);
+        }
 
         app.getBean(TransactionTemplate.class).executeWithoutResult(status -> {
             Job winner = claims.handlePdf().orElseThrow().job();
@@ -255,7 +260,9 @@ class JobServiceApplicationTest {
             assertThat(competitor.orTimeout(5, TimeUnit.SECONDS).join()).isEmpty();
 
             var general = CompletableFuture.supplyAsync(claims::handle);
-            assertThat(general.orTimeout(5, TimeUnit.SECONDS).join().orElseThrow().job().id()).isEqualTo(image);
+            var imageClaim = general.orTimeout(5, TimeUnit.SECONDS).join().orElseThrow();
+            assertThat(imageClaim.job().id()).isEqualTo(image);
+            assertThat(imageClaim.fencingToken()).isEqualTo(expiredImage ? 2 : 1);
         });
     }
 
@@ -348,11 +355,74 @@ class JobServiceApplicationTest {
         assertThat(completions.handle(tenant, id, 7, 3)).isFalse();
         assertThatIllegalArgumentException().isThrownBy(() -> completions.handle(tenant, id, 0, 3));
 
-        sql().update("UPDATE jobs SET lease_expires_at = clock_timestamp() WHERE id = ?", id);
-        assertThat(completions.handle(tenant, id, 8, 3)).isFalse();
+        assertThat(claims.handle()).isEmpty();
         assertThat(claims.handlePdf()).isEmpty();
+        expireLease(id);
+        assertThat(completions.handle(tenant, id, 8, 3)).isFalse();
         assertThat(JSON.readValue(get(JOBS + "/" + id).body(), JobPayload.class))
                 .isEqualTo(new JobPayload(id, "sample-pdf", "RUNNING", null));
+
+        var next = claims.handlePdf().orElseThrow();
+        assertThat(next.job().id()).isEqualTo(id);
+        assertThat(next.job().tenantId()).isEqualTo(tenant);
+        assertThat(next.fencingToken()).isEqualTo(9);
+        assertThat(completions.handle(tenant, id, claim.fencingToken(), 3)).isFalse();
+        assertThat(completions.handle(UUID.randomUUID(), id, next.fencingToken(), 2)).isFalse();
+        assertThat(completions.handle(tenant, id, next.fencingToken(), 2)).isTrue();
+        assertThat(claims.handle()).isEmpty();
+        assertThat(JSON.readValue(get(JOBS + "/" + id).body(), JobPayload.class))
+                .isEqualTo(new JobPayload(id, "sample-pdf", "SUCCEEDED", 2));
+    }
+
+    private void expireLease(UUID id) {
+        assertThat(sql().update("UPDATE jobs SET lease_expires_at = clock_timestamp() WHERE id = ?", id))
+                .isOne();
+    }
+
+    @Test
+    void concurrentReclaimSkipsLockedJobAndFencesWaitingReport() throws Exception {
+        post("reclaim", PDF);
+        var claims = app.getBean(ClaimJobHandler.class);
+        var original = claims.handlePdf().orElseThrow();
+        UUID id = original.job().id();
+        expireLease(id);
+
+        var waiting = app.getBean(TransactionTemplate.class).execute(status -> {
+            var winner = claims.handle().orElseThrow();
+            assertThat(winner.job().id()).isEqualTo(id);
+            assertThat(winner.fencingToken()).isEqualTo(original.fencingToken() + 1);
+            assertThat(sql().queryForObject("""
+                    SELECT lease_expires_at BETWEEN transaction_timestamp() + interval '1 minute'
+                                                AND clock_timestamp() + interval '1 minute'
+                    FROM jobs WHERE id = ?
+                    """, Boolean.class, id)).isTrue();
+            var competitor = CompletableFuture.supplyAsync(claims::handlePdf);
+            assertThat(competitor.orTimeout(5, TimeUnit.SECONDS).join()).isEmpty();
+            return startBlockedReport(original);
+        });
+
+        assertThat(waiting.get(5, TimeUnit.SECONDS)).isFalse();
+        assertThat(claims.handlePdf()).isEmpty();
+    }
+
+    @Test
+    void rolledBackReclaimLeavesThePreviousTokenAndExpiredLease() throws Exception {
+        post("rollback-reclaim", PDF);
+        var claims = app.getBean(ClaimJobHandler.class);
+        var original = claims.handle().orElseThrow();
+        UUID id = original.job().id();
+        expireLease(id);
+
+        app.getBean(TransactionTemplate.class).executeWithoutResult(status -> {
+            assertThat(claims.handlePdf().orElseThrow().fencingToken()).isEqualTo(2);
+            status.setRollbackOnly();
+        });
+
+        assertThat(sql().queryForObject("""
+                SELECT state = 'RUNNING' AND fencing_token = 1 AND lease_expires_at <= clock_timestamp()
+                FROM jobs WHERE id = ?
+                """, Boolean.class, id)).isTrue();
+        assertThat(claims.handle().orElseThrow().fencingToken()).isEqualTo(2);
     }
 
     @Test
@@ -439,10 +509,12 @@ class JobServiceApplicationTest {
         var migrations = Flyway.configure().dataSource(db.getJdbcUrl(), db.getUsername(), db.getPassword())
                 .schemas("upgrade");
         migrations.target("2").load().migrate();
+        UUID legacy = new UUID(0, 1);
+        UUID queued = new UUID(0, 2);
         sql().update("""
                 INSERT INTO upgrade.jobs (id, tenant_id, idempotency_key, fixture_id, state)
                 VALUES (?, ?, 'queued', 'sample-pdf', 'QUEUED'), (?, ?, 'running', 'sample-pdf', 'RUNNING')
-                """, UUID.randomUUID(), tenant, UUID.randomUUID(), tenant);
+                """, queued, tenant, legacy, tenant);
         migrations.target("3").load().migrate();
 
         assertThat(sql().queryForList("SELECT state FROM upgrade.jobs WHERE page_count IS NULL", String.class))
@@ -468,6 +540,18 @@ class JobServiceApplicationTest {
                 """, String.class)).containsExactlyInAnyOrder("QUEUED", "RUNNING", "SUCCEEDED");
         assertThatThrownBy(() -> sql().update("UPDATE upgrade.jobs SET state = 'RUNNING' WHERE state = 'QUEUED'"))
                 .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("jobs_lease_check");
+
+        app.getBean(TransactionTemplate.class).executeWithoutResult(status -> {
+            sql().execute("SET LOCAL search_path TO upgrade");
+            var claims = app.getBean(ClaimJobHandler.class);
+            var recovered = claims.handlePdf().orElseThrow();
+            assertThat(recovered.job().id()).isEqualTo(legacy);
+            assertThat(recovered.fencingToken()).isOne();
+            assertThat(claims.handle().orElseThrow().job().id()).isEqualTo(queued);
+            assertThat(claims.handle()).isEmpty();
+            assertThat(sql().queryForObject("SELECT page_count FROM jobs WHERE state = 'SUCCEEDED'", Integer.class))
+                    .isEqualTo(2);
+        });
     }
 
     @Test

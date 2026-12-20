@@ -18,11 +18,11 @@ public class ClaimJobHandler {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Optional<JobClaim> handle() {
-        return jobs.claimQueued();
+        return jobs.claimNext();
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Optional<JobClaim> handlePdf() {
-        return jobs.claimQueuedPdf();
+        return jobs.claimNextPdf();
     }
 }
