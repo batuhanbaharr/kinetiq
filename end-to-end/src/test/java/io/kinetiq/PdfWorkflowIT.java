@@ -2,16 +2,23 @@ package io.kinetiq;
 
 import java.net.ConnectException;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
+import java.sql.DriverManager;
 import java.time.Duration;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
+import io.grpc.ManagedChannelBuilder;
+import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
+import io.grpc.stub.StreamObserver;
+import io.kinetiq.worker.v1.*;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
@@ -23,10 +30,21 @@ class PdfWorkflowIT {
     private static final JsonMapper JSON = new JsonMapper();
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(3);
 
-    private record Job(UUID id, String fixtureId, String state, Integer pageCount) {}
+    private record Job(UUID id, String fixtureId, String state, Integer pageCount, String retryAt) {}
+
+    private record Submission(Job job, HttpRequest lookup) {}
 
     @Test
     void processesBundledPdf() throws Exception {
+        runWorkflow(false);
+    }
+
+    @Test
+    void replacementRecoversAfterWorkerCrash() throws Exception {
+        runWorkflow(true);
+    }
+
+    private void runWorkflow(boolean crash) throws Exception {
         try (var db = new PostgreSQLContainer("postgres:16");
              var client = HttpClient.newBuilder().connectTimeout(REQUEST_TIMEOUT).build()) {
             db.start();
@@ -61,14 +79,29 @@ class PdfWorkflowIT {
                                     && JSON.readTree(response.body()).path("status").asString().equals("UP");
                         });
 
+                var submission = submit(client, base);
+                var job = submission.job();
+                var lookup = submission.lookup();
+                if (crash) {
+                    crashBeforeCompletion(grpcPort, job);
+                    assertEquals(new Job(job.id(), "sample-pdf", "RUNNING", null, null), read(client, lookup));
+                    verifyExecution(db, job.id(), 1, "RUNNING");
+                }
                 try (var worker = new Service(application("worker-service", grpcPort).start())) {
-                    verifyPdf(client, base, jobs, worker);
+                    var completed = await("PDF completion").pollInterval(Duration.ofMillis(200))
+                            .atMost(Duration.ofSeconds(crash ? 90 : 30)).until(() -> {
+                                jobs.checkRunning();
+                                worker.checkRunning();
+                                return read(client, lookup);
+                            }, current -> "SUCCEEDED".equals(current.state()));
+                    assertEquals(new Job(job.id(), "sample-pdf", "SUCCEEDED", 2, null), completed);
+                    verifyExecution(db, job.id(), crash ? 2 : 1, "SUCCEEDED");
                 }
             }
         }
     }
 
-    private static void verifyPdf(HttpClient client, URI base, Service jobs, Service worker) throws Exception {
+    private static Submission submit(HttpClient client, URI base) throws Exception {
         var submit = HttpRequest.newBuilder(base.resolve("/api/v1/jobs"))
                 .timeout(REQUEST_TIMEOUT)
                 .header("Content-Type", "application/json")
@@ -82,16 +115,77 @@ class PdfWorkflowIT {
         var location = accepted.headers().firstValue("Location").orElseThrow();
         assertEquals("/api/v1/jobs/" + job.id(), location);
 
-        var lookup = get(base.resolve(location));
-        var completed = await("PDF completion").pollInterval(Duration.ofMillis(200))
-                .atMost(Duration.ofSeconds(30)).until(() -> {
-                    jobs.checkRunning();
-                    worker.checkRunning();
-                    var result = client.send(lookup, HttpResponse.BodyHandlers.ofString());
-                    assertEquals(200, result.statusCode(), result.body());
-                    return JSON.readValue(result.body(), Job.class);
-                }, current -> "SUCCEEDED".equals(current.state()));
-        assertEquals(new Job(job.id(), "sample-pdf", "SUCCEEDED", 2), completed);
+        return new Submission(job, get(base.resolve(location)));
+    }
+
+    private static Job read(HttpClient client, HttpRequest lookup) throws Exception {
+        var result = client.send(lookup, HttpResponse.BodyHandlers.ofString());
+        assertEquals(200, result.statusCode(), result.body());
+        return JSON.readValue(result.body(), Job.class);
+    }
+
+    // Forward real claims. Hold the first completion at the network boundary so even
+    // a very fast PDF cannot commit before the test kills its worker.
+    private static void crashBeforeCompletion(int grpcPort, Job job) throws Exception {
+        var channel = ManagedChannelBuilder.forAddress("127.0.0.1", grpcPort).usePlaintext().disableRetry().build();
+        var completion = new CompletableFuture<CompletePdfJobRequest>();
+        var gate = new PdfWorkerServiceGrpc.PdfWorkerServiceImplBase() {
+            @Override
+            public void claimPdfJob(ClaimPdfJobRequest request, StreamObserver<ClaimPdfJobResponse> observer) {
+                PdfWorkerServiceGrpc.newStub(channel).withDeadlineAfter(5, TimeUnit.SECONDS)
+                        .claimPdfJob(request, observer);
+            }
+
+            @Override
+            public void renewPdfLease(RenewPdfLeaseRequest request, StreamObserver<RenewPdfLeaseResponse> observer) {
+                PdfWorkerServiceGrpc.newStub(channel).withDeadlineAfter(5, TimeUnit.SECONDS)
+                        .renewPdfLease(request, observer);
+            }
+
+            @Override
+            public void completePdfJob(CompletePdfJobRequest request, StreamObserver<CompletePdfJobResponse> observer) {
+                completion.complete(request);
+            }
+        };
+        var proxy = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", 0)).addService(gate).build();
+        try {
+            proxy.start();
+            var process = application("worker-service", proxy.getPort())
+                    .redirectOutput(Path.of("target", "crashed-worker.log").toFile());
+            try (var first = new Service(process.start())) {
+                var report = completion.get(30, TimeUnit.SECONDS);
+                assertEquals(job.id().toString(), report.getJobId());
+                assertEquals(1, report.getFencingToken());
+                assertEquals(2, report.getPageCount());
+                first.checkRunning();
+                first.process().destroyForcibly();
+                assertTrue(first.process().waitFor(5, TimeUnit.SECONDS), "First worker survived forced termination");
+            }
+        } finally {
+            proxy.shutdownNow();
+            channel.shutdownNow();
+            assertTrue(proxy.awaitTermination(5, TimeUnit.SECONDS));
+            assertTrue(channel.awaitTermination(5, TimeUnit.SECONDS));
+        }
+    }
+
+    private static void verifyExecution(PostgreSQLContainer db, UUID id, int expected, String state)
+            throws Exception {
+        try (var connection = DriverManager.getConnection(db.getJdbcUrl(), db.getUsername(), db.getPassword());
+             var statement = connection.prepareStatement("""
+                     SELECT attempts, fencing_token, lease_expires_at, state FROM jobs WHERE id = ?
+                     """)) {
+            statement.setObject(1, id);
+            try (var row = statement.executeQuery()) {
+                assertTrue(row.next());
+                assertEquals(expected, row.getInt("attempts"));
+                assertEquals(expected, row.getLong("fencing_token"));
+                System.out.printf("Job %s state=%s attempts=%d token=%d lease=%s%n", id,
+                        row.getString("state"), row.getInt("attempts"), row.getLong("fencing_token"),
+                        row.getString("lease_expires_at"));
+                assertEquals(state, row.getString("state"));
+            }
+        }
     }
 
     private static HttpRequest get(URI uri) {
