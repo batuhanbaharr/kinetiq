@@ -7,13 +7,17 @@ public interface JobRepository {
     /** Returns the inserted job or the existing winner for this tenant and key. */
     Job insertOrGet(UUID tenant, String key, String fixtureId);
 
-    /** Claims a queued job or a running job whose lease has expired. */
+    /** Accounts for expired leases and claims a queued job or a due retry. */
     Optional<JobClaim> claimNext();
 
     /** Applies the same eligibility rules to PDF jobs only. */
     Optional<JobClaim> claimNextPdf();
 
-    boolean completePdf(UUID tenant, UUID id, long fencingToken, int pageCount);
+    boolean renewPdf(UUID tenant, UUID id, long fencingToken);
+
+    boolean failPdf(UUID tenant, UUID id, long fencingToken, FailureKind kind);
+
+    Completion completePdf(UUID tenant, UUID id, long fencingToken, int pageCount);
 
     Optional<Job> find(UUID tenant, UUID id);
 }

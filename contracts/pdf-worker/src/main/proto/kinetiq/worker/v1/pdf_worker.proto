@@ -8,6 +8,8 @@ option java_multiple_files = true;
 service PdfWorkerService {
   // A lost response can leave the claimed job running. Do not retry blindly.
   rpc ClaimPdfJob(ClaimPdfJobRequest) returns (ClaimPdfJobResponse);
+  rpc RenewPdfLease(RenewPdfLeaseRequest) returns (RenewPdfLeaseResponse);
+  rpc FailPdfJob(FailPdfJobRequest) returns (FailPdfJobResponse);
   rpc CompletePdfJob(CompletePdfJobRequest) returns (CompletePdfJobResponse);
 }
 
@@ -22,8 +24,37 @@ message ClaimedPdfJob {
   string tenant_id = 1;
   string job_id = 2;
   string fixture_id = 3;
-  // Positive per-job generation. Echo it unchanged on completion.
+  // Positive per-job generation. Echo it unchanged on every report.
   int64 fencing_token = 4;
+}
+
+message RenewPdfLeaseRequest {
+  string tenant_id = 1;
+  string job_id = 2;
+  int64 fencing_token = 3;
+}
+
+message RenewPdfLeaseResponse {
+  // False also covers expired, superseded and finished executions.
+  bool renewed = 1;
+}
+
+message FailPdfJobRequest {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    RETRYABLE = 1;
+    PERMANENT = 2;
+  }
+
+  string tenant_id = 1;
+  string job_id = 2;
+  int64 fencing_token = 3;
+  Kind kind = 4;
+}
+
+message FailPdfJobResponse {
+  // The Job Service decides whether an accepted failure can be retried.
+  bool accepted = 1;
 }
 
 message CompletePdfJobRequest {
@@ -38,8 +69,9 @@ message CompletePdfJobResponse {
   enum Outcome {
     OUTCOME_UNSPECIFIED = 0;
     ACCEPTED = 1;
-    // No transition occurred, including when a previous report already won.
     NOT_APPLIED = 2;
+    // The same tenant, job, token and page count already succeeded.
+    ALREADY_ACCEPTED = 3;
   }
 
   Outcome outcome = 1;

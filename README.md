@@ -6,13 +6,13 @@ The Job Service supports idempotent fixture submission and tenant-scoped lookup.
 
 ## Job claims and completion
 
-A claim starts a `QUEUED` job or takes over a `RUNNING` job whose lease has expired. Either way, PostgreSQL sets `RUNNING`, increments the job's fencing token and grants a one-minute lease on its own clock. Expiry alone leaves the row unchanged. A later claim can recover the same job ID without a separate requeue step.
+Each committed claim sets `RUNNING`, increments both the attempt count and the per-job fencing token, and grants a one-minute lease on the PostgreSQL clock. The PDF worker renews every 15 seconds while processing. Renewal, completion and failure reporting require the current tenant, job ID, positive token and a live PDF lease. The database locks the row before checking expiry. These operations have no HTTP endpoints.
 
-For a running `sample-pdf`, call `CompletePdfJobHandler.handle(tenant, id, fencingToken, pageCount)` with the token from that claim. A previous token cannot use a new owner's live lease. Nonpositive tokens or counts raise `IllegalArgumentException`. Claim and completion have no HTTP endpoints.
+A completion stores a positive page count, clears the lease and sets `SUCCEEDED`. Identical replays confirm the committed result without updating it. A different count, token or tenant cannot change the result.
 
-PostgreSQL locks the matching execution and checks that its lease is still live after any lock wait. A successful update clears the expiry, sets `SUCCEEDED` and stores the count. The handler returns `true` if it updated the row. Missing jobs, tenant mismatches, ineligible jobs and all repeats return `false`. The first committed result wins.
+A retryable failure enters `RETRY_WAIT` for two seconds after the first claim and four after the second. Permanent failures and a third failed attempt enter terminal `FAILED`. Each poll accounts for up to 32 expired executions of the requested type before claiming one queued or due job. Abandonment uses the same budget, with delay measured from lease expiry. Without polling, expired rows remain `RUNNING`. A later poll can account for expiry and start an already due retry in one transaction.
 
-`GET /api/v1/jobs/{id}` and matching submission retries include `pageCount` only after success. Lookup from another tenant returns 404.
+`GET /api/v1/jobs/{id}` and matching submission retries include `retryAt` during retry wait and `pageCount` only after success. Lookup from another tenant returns 404.
 
 ```json
 {"id":"d98afaca-d092-47a2-808a-6829dd1ef867","fixtureId":"sample-pdf","state":"SUCCEEDED","pageCount":2}
@@ -30,13 +30,15 @@ Submission runs in one READ COMMITTED transaction. PostgreSQL enforces uniquenes
 
 The Job Service owns the [v1 worker API](contracts/pdf-worker/src/main/proto/kinetiq/worker/v1/pdf_worker.proto). Build the contract JAR independently with `./mvnw -pl contracts/pdf-worker clean verify` on JDK 21. Maven generates Java messages and gRPC stubs under `contracts/pdf-worker/target/generated-sources/protobuf`. Edit the schema and regenerate the sources.
 
-`ClaimPdfJob` returns a job with tenant and job UUIDs and a fixture ID plus a positive fencing token, or omits the job when no PDF is available. `CompletePdfJob` takes those UUIDs, the unchanged fencing token and a positive page count. Only `ACCEPTED` confirms a new transition. `NOT_APPLIED` also covers repeats. A timeout leaves the outcome uncertain, so callers must avoid blindly replaying claims.
+`ClaimPdfJob` returns a job with tenant and job UUIDs and a fixture ID plus a positive fencing token, or omits the job when no PDF is available. `CompletePdfJob` takes those UUIDs, the unchanged fencing token and a positive page count. `ACCEPTED` confirms a new result, `ALREADY_ACCEPTED` confirms a matching replay and `NOT_APPLIED` rejects the report. Never replay a claim blindly after a timeout.
+
+`RenewPdfLease` returns `renewed`. `FailPdfJob` requires a `RETRYABLE` or `PERMANENT` kind and returns `accepted`. Both calls use the UUIDs and token from the claim. A false or absent acknowledgement cannot establish success.
 
 With the dev profile the Job Service serves plaintext gRPC on `127.0.0.1:9090` (override the port with `KINETIQ_GRPC_PORT`). Use a trusted local client with a deadline per call. Check `hasJob()` before reading the job. Invalid UUIDs, missing or nonpositive tokens and nonpositive counts return `INVALID_ARGUMENT`. Unavailable storage returns `UNAVAILABLE`, and unexpected failures return `INTERNAL`.
 
 The worker API has no authentication. It claims across tenants and requires the claimed tenant and job IDs and token for completion. Tokens are predictable and do not authenticate callers. The configured dev tenant applies to REST only.
 
-Drain active jobs and stop old workers before upgrading the Job Service, then start matching workers. The new v1 fields are additive on the wire, but an old worker omits the required token and a new worker stops on a tokenless claim. Migration V4 preserves existing results and marks legacy running jobs as expired. Their first reclaim advances the token from zero to one.
+Drain active jobs and stop old workers and Job Service instances before upgrading. Run the new Job Service with Flyway V5, then start matching workers. V5 infers past attempts from V4 tokens capped at three and preserves existing tokens and results. Legacy token-zero expired jobs remain recoverable. The wire changes are additive, but old binaries do not understand retry states, the new budget or replay confirmation. Upgrade REST clients that assume a closed state set.
 
 ## Applying Designing Data-Intensive Applications
 
@@ -56,9 +58,9 @@ Use JDK 21 and a running Docker engine. On Docker Desktop with a non-default Uni
 
 Run the build above from the repository root. To limit the reactor to the workflow and its prerequisites, run `./mvnw -pl end-to-end -am clean verify`. No Compose stack, running services or local database credentials are required.
 
-Failsafe runs `PdfWorkflowIT` against the packaged Job Service and Worker Service in separate JVMs. Testcontainers provides fresh PostgreSQL 16 storage. The test selects loopback ports, waits up to 60 seconds for Job Service health, then starts the worker. It submits the fixture ID `sample-pdf` over REST and polls the returned `Location` for up to 30 seconds. The worker claims and completes the job over gRPC using the PDF bundled in its JAR.
+Failsafe runs `PdfWorkflowIT` against the packaged Job Service and Worker Service in separate JVMs. Testcontainers provides fresh PostgreSQL 16 storage. The test selects loopback ports, waits up to 60 seconds for Job Service health, then submits `sample-pdf` over REST. The normal workflow starts the worker and polls the returned `Location` for up to 30 seconds. The worker claims and completes the job over gRPC using the PDF bundled in its JAR.
 
-Look for one passing `io.kinetiq.PdfWorkflowIT` and `BUILD SUCCESS`. The test checks that the same job reaches `SUCCEEDED` with `pageCount` equal to 2. It stops both processes and removes the database on success or failure. For diagnostics, see `end-to-end/target/failsafe-reports/`, `end-to-end/target/job-service.log` and `end-to-end/target/worker-service.log` before the next clean build.
+Look for two passing tests in `io.kinetiq.PdfWorkflowIT` and `BUILD SUCCESS`. The crash test holds completion in a test-only loopback gRPC proxy, forcibly terminates the first worker, verifies `RUNNING` and starts a replacement directly against the Job Service. Allow up to 90 seconds for real lease expiry, backoff and recovery. REST must show the original ID, `SUCCEEDED` and two pages. PostgreSQL must show attempt and token two. The harness stops the workers, proxy, Job Service and database on exit. Check `end-to-end/target/failsafe-reports/` and the service and crashed-worker logs under `end-to-end/target/` before the next clean build.
 
 ## Worker Service
 
@@ -68,7 +70,9 @@ Build with `./mvnw -pl services/worker-service -am package`. With the dev Job Se
 java -jar services/worker-service/target/worker-service-0.1.0-SNAPSHOT.jar
 ```
 
-The worker uses the same loopback port (`KINETIQ_GRPC_PORT`, default 9090). It processes one job at a time, waits one second after an empty claim and gives each RPC five seconds. Only `ACCEPTED` prints success. RPC errors, processing failures and unconfirmed results stop the worker. Check job state before restarting. Recovery requires a worker to poll after expiry. Repeated failures have no retry limit yet. Ctrl-C signals the loop to stop and allows up to twelve seconds for shutdown.
+The worker uses the same loopback port (`KINETIQ_GRPC_PORT`, default 9090). It processes one job at a time, waits one second after an empty claim and gives each RPC five seconds. It replays the exact completion once on `UNAVAILABLE` or `DEADLINE_EXCEEDED`. Both positive outcomes confirm success. Unknown fixtures and zero-page files are permanent failures. Other ordinary processing exceptions are retryable. After an accepted failure the worker continues polling.
+
+Processing has a 15-minute limit. A rejected or uncertain heartbeat, exceeded processing limit, uncertain claim or unconfirmed final report stops the worker. Cancellation requests interruption and cannot force PDFBox to cooperate. A replacement worker must poll to recover abandoned jobs. Ctrl-C interrupts the coordinator and allows up to twelve seconds for shutdown.
 
 ## Run locally
 

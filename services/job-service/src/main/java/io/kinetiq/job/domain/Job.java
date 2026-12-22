@@ -1,5 +1,6 @@
 package io.kinetiq.job.domain;
 
+import java.time.OffsetDateTime;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -9,13 +10,16 @@ public final class Job {
     private final String fixtureId;
     private final JobStatus status;
     private final Integer pageCount;
+    private final OffsetDateTime retryAt;
 
-    public Job(UUID id, UUID tenantId, String fixtureId, JobStatus status, Integer pageCount) {
+    public Job(UUID id, UUID tenantId, String fixtureId, JobStatus status, Integer pageCount,
+               OffsetDateTime retryAt) {
         this.id = Objects.requireNonNull(id);
         this.tenantId = Objects.requireNonNull(tenantId);
         this.fixtureId = Objects.requireNonNull(fixtureId);
         this.status = Objects.requireNonNull(status);
         this.pageCount = pageCount;
+        this.retryAt = retryAt;
     }
 
     public UUID id() {
@@ -36,6 +40,10 @@ public final class Job {
 
     public Integer pageCount() {
         return pageCount;
+    }
+
+    public OffsetDateTime retryAt() {
+        return retryAt;
     }
 
     public boolean hasFixture(String requestedFixtureId) {

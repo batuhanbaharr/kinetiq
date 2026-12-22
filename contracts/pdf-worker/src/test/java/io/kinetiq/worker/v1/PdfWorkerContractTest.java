@@ -17,6 +17,8 @@ class PdfWorkerContractTest {
 
         assertEquals("kinetiq.worker.v1.PdfWorkerService/ClaimPdfJob", claim.getFullMethodName());
         assertEquals("kinetiq.worker.v1.PdfWorkerService/CompletePdfJob", complete.getFullMethodName());
+        assertEquals(MethodType.UNARY, PdfWorkerServiceGrpc.getRenewPdfLeaseMethod().getType());
+        assertEquals(MethodType.UNARY, PdfWorkerServiceGrpc.getFailPdfJobMethod().getType());
         assertEquals(MethodType.UNARY, claim.getType());
         assertEquals(MethodType.UNARY, complete.getType());
     }
@@ -55,6 +57,7 @@ class PdfWorkerContractTest {
         assertEquals(Outcome.OUTCOME_UNSPECIFIED, CompletePdfJobResponse.parseFrom(new byte[0]).getOutcome());
         assertEquals(Outcome.ACCEPTED, CompletePdfJobResponse.parseFrom(new byte[]{8, 1}).getOutcome());
         assertEquals(Outcome.NOT_APPLIED, CompletePdfJobResponse.parseFrom(new byte[]{8, 2}).getOutcome());
+        assertEquals(Outcome.ALREADY_ACCEPTED, CompletePdfJobResponse.parseFrom(new byte[]{8, 3}).getOutcome());
         assertEquals(Outcome.UNRECOGNIZED, CompletePdfJobResponse.parseFrom(new byte[]{8, 99}).getOutcome());
     }
 }

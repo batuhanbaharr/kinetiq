@@ -2,6 +2,7 @@ package io.kinetiq.job.complete;
 
 import java.util.UUID;
 
+import io.kinetiq.job.domain.Completion;
 import io.kinetiq.job.domain.JobRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -16,7 +17,7 @@ public class CompletePdfJobHandler {
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public boolean handle(UUID tenant, UUID id, long fencingToken, int pageCount) {
+    public Completion handle(UUID tenant, UUID id, long fencingToken, int pageCount) {
         if (fencingToken < 1) {
             throw new IllegalArgumentException("Fencing token must be positive");
         }

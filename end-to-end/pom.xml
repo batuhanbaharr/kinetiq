@@ -16,6 +16,17 @@
     <dependencies>
         <dependency>
             <groupId>io.kinetiq</groupId>
+            <artifactId>pdf-worker-contract</artifactId>
+            <version>${project.version}</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.grpc</groupId>
+            <artifactId>grpc-netty-shaded</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>io.kinetiq</groupId>
             <artifactId>job-service</artifactId>
             <version>${project.version}</version>
             <exclusions>

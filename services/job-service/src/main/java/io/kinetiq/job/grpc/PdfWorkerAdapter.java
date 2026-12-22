@@ -4,9 +4,13 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
 import io.kinetiq.job.claim.ClaimJobHandler;
 import io.kinetiq.job.complete.CompletePdfJobHandler;
+import io.kinetiq.job.domain.FailureKind;
+import io.kinetiq.job.fail.FailPdfJobHandler;
+import io.kinetiq.job.renew.RenewPdfLeaseHandler;
 import io.kinetiq.worker.v1.*;
 import io.kinetiq.worker.v1.CompletePdfJobResponse.Outcome;
 import org.slf4j.Logger;
@@ -22,10 +26,15 @@ class PdfWorkerAdapter extends PdfWorkerServiceGrpc.PdfWorkerServiceImplBase {
 
     private final ClaimJobHandler claims;
     private final CompletePdfJobHandler completions;
+    private final RenewPdfLeaseHandler renewals;
+    private final FailPdfJobHandler failures;
 
-    PdfWorkerAdapter(ClaimJobHandler claims, CompletePdfJobHandler completions) {
+    PdfWorkerAdapter(ClaimJobHandler claims, CompletePdfJobHandler completions,
+                     RenewPdfLeaseHandler renewals, FailPdfJobHandler failures) {
         this.claims = claims;
         this.completions = completions;
+        this.renewals = renewals;
+        this.failures = failures;
     }
 
     @Override
@@ -42,33 +51,58 @@ class PdfWorkerAdapter extends PdfWorkerServiceGrpc.PdfWorkerServiceImplBase {
     }
 
     @Override
-    public void completePdfJob(CompletePdfJobRequest request, StreamObserver<CompletePdfJobResponse> observer) {
-        UUID tenant;
-        UUID id;
-        try {
-            tenant = parseId(request.getTenantId());
-            id = parseId(request.getJobId());
-        } catch (IllegalArgumentException invalid) {
-            observer.onError(Status.INVALID_ARGUMENT.withDescription("Expected tenant and job UUIDs").asRuntimeException());
-            return;
-        }
-        long token = request.getFencingToken();
-        if (token < 1) {
-            observer.onError(Status.INVALID_ARGUMENT.withDescription("Fencing token must be positive").asRuntimeException());
-            return;
-        }
-        int pages = request.getPageCount();
-        if (pages < 1) {
-            observer.onError(Status.INVALID_ARGUMENT.withDescription("Page count must be positive").asRuntimeException());
-            return;
-        }
-
+    public void renewPdfLease(RenewPdfLeaseRequest request, StreamObserver<RenewPdfLeaseResponse> observer) {
         respond(observer, () -> {
-            boolean applied = completions.handle(tenant, id, token, pages);
+            var owner = owner(request.getTenantId(), request.getJobId(), request.getFencingToken());
+            boolean renewed = renewals.handle(owner.tenant(), owner.id(), owner.token());
+            return RenewPdfLeaseResponse.newBuilder().setRenewed(renewed).build();
+        });
+    }
+
+    @Override
+    public void failPdfJob(FailPdfJobRequest request, StreamObserver<FailPdfJobResponse> observer) {
+        respond(observer, () -> {
+            var owner = owner(request.getTenantId(), request.getJobId(), request.getFencingToken());
+            var kind = switch (request.getKind()) {
+                case RETRYABLE -> FailureKind.RETRYABLE;
+                case PERMANENT -> FailureKind.PERMANENT;
+                default -> throw Status.INVALID_ARGUMENT.withDescription("Expected failure kind").asRuntimeException();
+            };
+            boolean accepted = failures.handle(owner.tenant(), owner.id(), owner.token(), kind);
+            return FailPdfJobResponse.newBuilder().setAccepted(accepted).build();
+        });
+    }
+
+    @Override
+    public void completePdfJob(CompletePdfJobRequest request, StreamObserver<CompletePdfJobResponse> observer) {
+        respond(observer, () -> {
+            var owner = owner(request.getTenantId(), request.getJobId(), request.getFencingToken());
+            int pages = request.getPageCount();
+            if (pages < 1) {
+                throw Status.INVALID_ARGUMENT.withDescription("Page count must be positive").asRuntimeException();
+            }
+            var result = completions.handle(owner.tenant(), owner.id(), owner.token(), pages);
             return CompletePdfJobResponse.newBuilder()
-                    .setOutcome(applied ? Outcome.ACCEPTED : Outcome.NOT_APPLIED)
+                    .setOutcome(switch (result) {
+                        case ACCEPTED -> Outcome.ACCEPTED;
+                        case ALREADY_ACCEPTED -> Outcome.ALREADY_ACCEPTED;
+                        case NOT_APPLIED -> Outcome.NOT_APPLIED;
+                    })
                     .build();
         });
+    }
+
+    private record Owner(UUID tenant, UUID id, long token) {}
+
+    private static Owner owner(String tenant, String id, long token) {
+        if (token < 1) {
+            throw Status.INVALID_ARGUMENT.withDescription("Fencing token must be positive").asRuntimeException();
+        }
+        try {
+            return new Owner(parseId(tenant), parseId(id), token);
+        } catch (IllegalArgumentException invalid) {
+            throw Status.INVALID_ARGUMENT.withDescription("Expected tenant and job UUIDs").asRuntimeException();
+        }
     }
 
     private static UUID parseId(String value) {
@@ -83,6 +117,9 @@ class PdfWorkerAdapter extends PdfWorkerServiceGrpc.PdfWorkerServiceImplBase {
         T response;
         try {
             response = operation.get();
+        } catch (StatusRuntimeException invalid) {
+            observer.onError(invalid);
+            return;
         } catch (CannotCreateTransactionException | DataAccessResourceFailureException | TransactionSystemException failure) {
             LOG.error("PDF worker database unavailable", failure);
             observer.onError(Status.UNAVAILABLE.withDescription("Job storage unavailable").asRuntimeException());

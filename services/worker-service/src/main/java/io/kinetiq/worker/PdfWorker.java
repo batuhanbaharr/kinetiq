@@ -1,22 +1,39 @@
 package io.kinetiq.worker;
 
 import java.io.IOException;
-import java.util.concurrent.TimeUnit;
+import java.time.Duration;
+import java.util.concurrent.*;
 
-import io.kinetiq.worker.v1.ClaimPdfJobRequest;
-import io.kinetiq.worker.v1.CompletePdfJobRequest;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
+import io.kinetiq.worker.v1.*;
 import io.kinetiq.worker.v1.CompletePdfJobResponse.Outcome;
 import io.kinetiq.worker.v1.PdfWorkerServiceGrpc.PdfWorkerServiceBlockingStub;
 import org.apache.pdfbox.Loader;
 
 final class PdfWorker {
-    private final PdfWorkerServiceBlockingStub stub;
-
-    PdfWorker(PdfWorkerServiceBlockingStub stub) {
-        this.stub = stub;
+    @FunctionalInterface
+    interface PageCounter {
+        int count(String fixtureId) throws IOException;
     }
 
-    boolean processNext() throws IOException {
+    private final PdfWorkerServiceBlockingStub stub;
+    private final PageCounter counter;
+    private final Duration heartbeat;
+    private final Duration timeLimit;
+
+    PdfWorker(PdfWorkerServiceBlockingStub stub) {
+        this(stub, PdfWorker::countPages, Duration.ofSeconds(15), Duration.ofMinutes(15));
+    }
+
+    PdfWorker(PdfWorkerServiceBlockingStub stub, PageCounter counter, Duration heartbeat, Duration timeLimit) {
+        this.stub = stub;
+        this.counter = counter;
+        this.heartbeat = heartbeat;
+        this.timeLimit = timeLimit;
+    }
+
+    boolean processNext() throws InterruptedException {
         var claim = stub.withDeadlineAfter(5, TimeUnit.SECONDS)
                 .claimPdfJob(ClaimPdfJobRequest.getDefaultInstance());
         if (!claim.hasJob()) {
@@ -27,25 +44,108 @@ final class PdfWorker {
         if (job.getFencingToken() < 1) {
             throw new IllegalStateException("Missing execution token for " + job.getJobId());
         }
-        int pages = countPages(job.getFixtureId());
+        int pages;
+        try {
+            pages = process(job);
+        } catch (ExecutionException failed) {
+            var cause = failed.getCause();
+            if (cause instanceof Error error) {
+                throw error;
+            }
+            var kind = cause instanceof InvalidPdf
+                    ? FailPdfJobRequest.Kind.PERMANENT : FailPdfJobRequest.Kind.RETRYABLE;
+            reportFailure(job, kind);
+            System.err.printf("PDF job %s failed (%s)%n", job.getJobId(), kind);
+            return true;
+        }
         var request = CompletePdfJobRequest.newBuilder()
                 .setTenantId(job.getTenantId())
                 .setJobId(job.getJobId())
                 .setFencingToken(job.getFencingToken())
                 .setPageCount(pages)
                 .build();
-        var outcome = stub.withDeadlineAfter(5, TimeUnit.SECONDS)
-                .completePdfJob(request).getOutcome();
-        if (outcome != Outcome.ACCEPTED) {
+        var outcome = complete(request);
+        if (outcome != Outcome.ACCEPTED && outcome != Outcome.ALREADY_ACCEPTED) {
             throw new IllegalStateException("Completion for " + job.getJobId() + " returned " + outcome);
         }
         System.out.printf("Completed PDF job %s (%d pages)%n", job.getJobId(), pages);
         return true;
     }
 
+    private void reportFailure(ClaimedPdfJob job, FailPdfJobRequest.Kind kind) {
+        var request = FailPdfJobRequest.newBuilder()
+                .setTenantId(job.getTenantId())
+                .setJobId(job.getJobId())
+                .setFencingToken(job.getFencingToken())
+                .setKind(kind)
+                .build();
+        if (!stub.withDeadlineAfter(5, TimeUnit.SECONDS).failPdfJob(request).getAccepted()) {
+            throw new IllegalStateException("Unconfirmed PDF failure for " + job.getJobId());
+        }
+    }
+
+    private Outcome complete(CompletePdfJobRequest request) {
+        try {
+            return stub.withDeadlineAfter(5, TimeUnit.SECONDS).completePdfJob(request).getOutcome();
+        } catch (StatusRuntimeException uncertain) {
+            var code = uncertain.getStatus().getCode();
+            if (code != Status.Code.UNAVAILABLE && code != Status.Code.DEADLINE_EXCEEDED) {
+                throw uncertain;
+            }
+            // One confirmation attempt with exactly the original identity and result.
+            return stub.withDeadlineAfter(5, TimeUnit.SECONDS).completePdfJob(request).getOutcome();
+        }
+    }
+
+    private int process(ClaimedPdfJob job) throws ExecutionException, InterruptedException {
+        var renewal = RenewPdfLeaseRequest.newBuilder()
+                .setTenantId(job.getTenantId())
+                .setJobId(job.getJobId())
+                .setFencingToken(job.getFencingToken())
+                .build();
+        var work = new FutureTask<>(() -> counter.count(job.getFixtureId()));
+        long start = System.nanoTime();
+        Thread.ofPlatform().daemon().name("pdf-processing").start(work);
+        try {
+            while (true) {
+                long remaining = remainingNanos(start);
+                try {
+                    int pages = work.get(Math.min(heartbeat.toNanos(), remaining), TimeUnit.NANOSECONDS);
+                    remainingNanos(start);
+                    return pages;
+                } catch (TimeoutException pending) {
+                    remainingNanos(start);
+                    // Only this thread sends RPCs. An uncertain renewal also abandons this execution.
+                    if (!stub.withDeadlineAfter(5, TimeUnit.SECONDS).renewPdfLease(renewal).getRenewed()) {
+                        throw new IllegalStateException("Lost PDF lease for " + job.getJobId());
+                    }
+                }
+            }
+        } catch (ExecutionException failed) {
+            remainingNanos(start);
+            throw failed;
+        } finally {
+            work.cancel(true);
+        }
+    }
+
+    private long remainingNanos(long start) {
+        long remaining = timeLimit.toNanos() - (System.nanoTime() - start);
+        if (remaining <= 0) {
+            throw new IllegalStateException("PDF processing exceeded " + timeLimit);
+        }
+        return remaining;
+    }
+
+    private static final class InvalidPdf extends IOException {
+        InvalidPdf(String message) {
+            super(message);
+        }
+    }
+
     private static int countPages(String fixtureId) throws IOException {
         if (!"sample-pdf".equals(fixtureId)) {
-            throw new IOException("Unknown PDF fixture: " + fixtureId);
+            throw new InvalidPdf("Unknown PDF fixture: " + fixtureId);
         }
         try (var input = PdfWorker.class.getResourceAsStream("/sample-pdf.pdf")) {
             if (input == null) {
@@ -54,7 +154,7 @@ final class PdfWorker {
             try (var document = Loader.loadPDF(input.readAllBytes())) {
                 int pages = document.getNumberOfPages();
                 if (pages < 1) {
-                    throw new IOException("PDF has no pages");
+                    throw new InvalidPdf("PDF has no pages");
                 }
                 return pages;
             }
