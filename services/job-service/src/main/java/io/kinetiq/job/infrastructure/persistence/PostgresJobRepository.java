@@ -137,12 +137,22 @@ class PostgresJobRepository implements JobRepository {
 
     @Override
     public Completion completePdf(UUID tenant, UUID id, long fencingToken, int pageCount) {
-        int changed = jdbc.sql(OWNED_PDF + """
-                UPDATE jobs AS job SET state = 'SUCCEEDED', page_count = ?, lease_expires_at = NULL
-                FROM owned
-                WHERE job.id = owned.id AND owned.lease_expires_at > clock_timestamp()
+        int enqueued = jdbc.sql(OWNED_PDF + """
+                , completed AS (
+                    UPDATE jobs AS job SET state = 'SUCCEEDED', page_count = ?, lease_expires_at = NULL
+                    FROM owned
+                    WHERE job.id = owned.id AND owned.lease_expires_at > clock_timestamp()
+                    RETURNING gen_random_uuid() AS event_id, job.id, job.tenant_id, job.page_count,
+                              clock_timestamp() AS occurred_at
+                )
+                INSERT INTO job_succeeded_outbox (event_id, job_id, payload)
+                SELECT event_id, id, json_build_object(
+                    'eventId', event_id, 'eventType', 'JobSucceeded', 'schemaVersion', 1,
+                    'jobId', id, 'tenantId', tenant_id, 'occurredAt', occurred_at, 'pageCount', page_count
+                )
+                FROM completed
                 """).params(tenant, id, fencingToken, pageCount).update();
-        if (changed == 1) {
+        if (enqueued == 1) {
             return Completion.ACCEPTED;
         }
 

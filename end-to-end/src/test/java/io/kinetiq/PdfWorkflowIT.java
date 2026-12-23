@@ -11,6 +11,9 @@ import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.sql.DriverManager;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
@@ -19,7 +22,14 @@ import io.grpc.ManagedChannelBuilder;
 import io.grpc.netty.shaded.io.grpc.netty.NettyServerBuilder;
 import io.grpc.stub.StreamObserver;
 import io.kinetiq.worker.v1.*;
+import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -29,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class PdfWorkflowIT {
     private static final JsonMapper JSON = new JsonMapper();
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(3);
+    private static final String TOPIC = "kinetiq.jobs.v1";
 
     private record Job(UUID id, String fixtureId, String state, Integer pageCount, String retryAt) {}
 
@@ -36,15 +47,35 @@ class PdfWorkflowIT {
 
     @Test
     void processesBundledPdf() throws Exception {
-        runWorkflow(false);
+        runWorkflow(false, null);
     }
 
     @Test
     void replacementRecoversAfterWorkerCrash() throws Exception {
-        runWorkflow(true);
+        runWorkflow(true, null);
     }
 
-    private void runWorkflow(boolean crash) throws Exception {
+    @Test
+    @Timeout(180)
+    void publishesAfterOutageAndRedeliversAfterFailedPublicationMark() throws Exception {
+        try (var kafka = new KafkaContainer("apache/kafka:4.4.0")
+                .withEnv("KAFKA_AUTO_CREATE_TOPICS_ENABLE", "false")) {
+            kafka.start();
+            try (var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()))) {
+                admin.createTopics(List.of(new NewTopic(TOPIC, 3, (short) 1))).all().get(15, TimeUnit.SECONDS);
+            }
+            kafka.getDockerClient().pauseContainerCmd(kafka.getContainerId()).exec();
+            try {
+                runWorkflow(false, kafka);
+            } finally {
+                if (kafka.getCurrentContainerInfo().getState().getPaused()) {
+                    kafka.getDockerClient().unpauseContainerCmd(kafka.getContainerId()).exec();
+                }
+            }
+        }
+    }
+
+    private void runWorkflow(boolean crash, KafkaContainer kafka) throws Exception {
         try (var db = new PostgreSQLContainer("postgres:16");
              var client = HttpClient.newBuilder().connectTimeout(REQUEST_TIMEOUT).build()) {
             db.start();
@@ -67,6 +98,10 @@ class PdfWorkflowIT {
             env.put("SPRING_DATASOURCE_URL", db.getJdbcUrl());
             env.put("SPRING_DATASOURCE_USERNAME", db.getUsername());
             env.put("SPRING_DATASOURCE_PASSWORD", db.getPassword());
+            env.put("KINETIQ_RELAY_ENABLED", Boolean.toString(kafka != null));
+            if (kafka != null) {
+                env.put("KINETIQ_KAFKA_BOOTSTRAP_SERVERS", kafka.getBootstrapServers());
+            }
 
             try (var jobs = new Service(server.start())) {
                 var health = get(base.resolve("/actuator/health"));
@@ -97,7 +132,80 @@ class PdfWorkflowIT {
                     assertEquals(new Job(job.id(), "sample-pdf", "SUCCEEDED", 2, null), completed);
                     verifyExecution(db, job.id(), crash ? 2 : 1, "SUCCEEDED");
                 }
+                if (kafka != null) {
+                    verifyPublication(db, kafka, job.id(), env.get("KINETIQ_TENANT_ID"));
+                }
             }
+        }
+    }
+
+    private static void verifyPublication(PostgreSQLContainer db, KafkaContainer kafka, UUID jobId, String tenant)
+            throws Exception {
+        try (var connection = DriverManager.getConnection(db.getJdbcUrl(), db.getUsername(), db.getPassword());
+             var sql = connection.createStatement()) {
+            sql.setQueryTimeout(5);
+            await("failed send during outage").atMost(Duration.ofSeconds(25)).until(() -> {
+                try (var row = sql.executeQuery("""
+                        SELECT failed_attempts FROM job_succeeded_outbox WHERE published_at IS NULL
+                        """)) {
+                    return row.next() && row.getInt(1) > 0;
+                }
+            });
+            String payload;
+            try (var row = sql.executeQuery("SELECT event_id, payload::text AS payload FROM job_succeeded_outbox")) {
+                assertTrue(row.next());
+                payload = row.getString("payload");
+                var event = JSON.readTree(payload);
+                assertEquals("JobSucceeded", event.path("eventType").asString());
+                assertEquals(1, event.path("schemaVersion").intValue());
+                assertEquals(row.getString("event_id"), event.path("eventId").asString());
+                assertEquals(jobId.toString(), event.path("jobId").asString());
+                assertEquals(tenant, event.path("tenantId").asString());
+                assertEquals(2, event.path("pageCount").intValue());
+                assertFalse(row.next());
+            }
+
+            // Sequence increments survive rollback. Reject just the first post-ack UPDATE.
+            sql.execute("CREATE SEQUENCE publication_marks");
+            sql.execute("""
+                    ALTER TABLE job_succeeded_outbox ADD CONSTRAINT fail_first_mark
+                    CHECK (CASE WHEN published_at IS NULL THEN true ELSE nextval('publication_marks') > 1 END)
+                    """);
+            kafka.getDockerClient().unpauseContainerCmd(kafka.getContainerId()).exec();
+            verifyDeliveries(kafka.getBootstrapServers(), jobId, payload);
+            await("publication recorded").atMost(Duration.ofSeconds(10)).until(() -> {
+                try (var row = sql.executeQuery("""
+                        SELECT failed_attempts FROM job_succeeded_outbox WHERE published_at IS NOT NULL
+                        """)) {
+                    return row.next() && row.getInt(1) >= 2;
+                }
+            });
+            try (var row = sql.executeQuery("SELECT last_value FROM publication_marks")) {
+                assertTrue(row.next());
+                assertEquals(2, row.getLong(1));
+            }
+        }
+    }
+
+    private static void verifyDeliveries(String bootstrap, UUID jobId, String payload) {
+        try (var consumer = new KafkaConsumer<>(Map.of(
+                "bootstrap.servers", bootstrap, "group.id", "pdf-workflow",
+                "auto.offset.reset", "earliest", "enable.auto.commit", false
+        ), new StringDeserializer(), new StringDeserializer())) {
+            consumer.subscribe(List.of(TOPIC));
+            var records = new ArrayList<ConsumerRecord<String, String>>();
+            await("two deliveries").pollInSameThread().atMost(Duration.ofSeconds(60)).until(() -> {
+                consumer.poll(Duration.ofMillis(500)).forEach(records::add);
+                return records.size() >= 2;
+            });
+            for (var record : records) {
+                System.out.printf("Kafka key=%s partition=%d offset=%d value=%s%n",
+                        record.key(), record.partition(), record.offset(), record.value());
+                assertEquals(jobId.toString(), record.key());
+                assertEquals(payload, record.value());
+            }
+            assertEquals(records.getFirst().partition(), records.get(1).partition());
+            assertTrue(records.getFirst().offset() < records.get(1).offset());
         }
     }
 
