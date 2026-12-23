@@ -3,6 +3,7 @@ package io.kinetiq.job;
 import java.net.URI;
 import java.net.http.*;
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Supplier;
@@ -67,6 +68,7 @@ class JobServiceApplicationTest {
     private void start(UUID tenantId) {
         app = (ServletWebServerApplicationContext) new SpringApplicationBuilder(JobServiceApplication.class)
                 .profiles("dev").run("--server.port=0", "--kinetiq.grpc.port=0", "--kinetiq.tenant-id=" + tenantId,
+                        "--kinetiq.relay.enabled=false",
                         "--spring.datasource.url=" + db.getJdbcUrl(),
                         "--spring.datasource.username=" + db.getUsername(),
                         "--spring.datasource.password=" + db.getPassword());
@@ -299,6 +301,40 @@ class JobServiceApplicationTest {
     }
 
     @Test
+    void rejectedOutboxInsertRollsBackCompletionAndPreservesOwnership() throws Exception {
+        post("outbox-rollback", PDF);
+        var claim = app.getBean(ClaimJobHandler.class).handlePdf().orElseThrow();
+        UUID id = claim.job().id();
+        var completions = app.getBean(CompletePdfJobHandler.class);
+        sql().execute("ALTER TABLE job_succeeded_outbox ADD CONSTRAINT reject_event CHECK (false)");
+        assertThatThrownBy(() -> completions.handle(tenant, id, claim.fencingToken(), 2))
+                .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("reject_event");
+        assertThat(sql().queryForObject("""
+                SELECT state = 'RUNNING' AND page_count IS NULL AND fencing_token = ?
+                    AND lease_expires_at > clock_timestamp() FROM jobs WHERE id = ?
+                """, Boolean.class, claim.fencingToken(), id)).isTrue();
+        assertThat(sql().queryForObject("SELECT count(*) FROM job_succeeded_outbox", Integer.class)).isZero();
+        sql().execute("ALTER TABLE job_succeeded_outbox DROP CONSTRAINT reject_event");
+        assertThat(completions.handle(tenant, id, claim.fencingToken(), 2)).isEqualTo(Completion.ACCEPTED);
+        assertPendingEvent(id, 2);
+    }
+
+    private UUID assertPendingEvent(UUID id, int pages) {
+        var row = sql().queryForMap("SELECT event_id, job_id, payload::text, published_at FROM job_succeeded_outbox");
+        var event = JSON.readTree((String) row.get("payload"));
+        assertThat(row.get("published_at")).isNull();
+        assertThat(row.get("job_id")).isEqualTo(id);
+        assertThat(event.path("eventType").asString()).isEqualTo("JobSucceeded");
+        assertThat(event.path("schemaVersion").intValue()).isOne();
+        assertThat(event.path("eventId").asString()).isEqualTo(row.get("event_id").toString());
+        assertThat(event.path("jobId").asString()).isEqualTo(id.toString());
+        assertThat(event.path("tenantId").asString()).isEqualTo(tenant.toString());
+        assertThat(event.path("pageCount").intValue()).isEqualTo(pages);
+        OffsetDateTime.parse(event.path("occurredAt").asString());
+        return (UUID) row.get("event_id");
+    }
+
+    @Test
     void acceptedPdfResultSurvivesRetriesAndRestart() throws Exception {
         var submission = post("complete", PDF);
         UUID id = JSON.readValue(submission.body(), JobPayload.class).id();
@@ -316,11 +352,13 @@ class JobServiceApplicationTest {
         assertThat(JSON.readValue(get(path).body(), JobPayload.class))
                 .isEqualTo(new JobPayload(id, "sample-pdf", "RUNNING", null));
         assertThat(completions.handle(tenant, id, claim.fencingToken(), 7)).isEqualTo(Completion.ACCEPTED);
+        UUID eventId = assertPendingEvent(id, 7);
         assertThat(completions.handle(tenant, id, claim.fencingToken(), 7)).isEqualTo(Completion.ALREADY_ACCEPTED);
         assertThat(completions.handle(tenant, id, claim.fencingToken(), 99)).isEqualTo(Completion.NOT_APPLIED);
 
         app.close();
         start(tenant);
+        assertThat(assertPendingEvent(id, 7)).isEqualTo(eventId);
         var response = get(path);
         assertThat(response.statusCode()).isEqualTo(200);
         var result = new JobPayload(id, "sample-pdf", "SUCCEEDED", 7);
@@ -372,6 +410,7 @@ class JobServiceApplicationTest {
         assertThat(next.fencingToken()).isEqualTo(9);
         assertThat(completions.handle(tenant, id, claim.fencingToken(), 3)).isEqualTo(Completion.NOT_APPLIED);
         assertThat(completions.handle(UUID.randomUUID(), id, next.fencingToken(), 2)).isEqualTo(Completion.NOT_APPLIED);
+        assertThat(sql().queryForObject("SELECT count(*) FROM job_succeeded_outbox", Integer.class)).isZero();
         assertThat(completions.handle(tenant, id, next.fencingToken(), 2)).isEqualTo(Completion.ACCEPTED);
         assertThat(claims.handle()).isEmpty();
         assertThat(JSON.readValue(get(JOBS + "/" + id).body(), JobPayload.class))
@@ -438,10 +477,15 @@ class JobServiceApplicationTest {
 
         var waiting = app.getBean(TransactionTemplate.class).execute(status -> {
             assertThat(report.get()).isEqualTo(Completion.ACCEPTED);
+            assertPendingEvent(claim.job().id(), 2);
+            var visible = CompletableFuture.supplyAsync(() ->
+                    sql().queryForObject("SELECT count(*) FROM job_succeeded_outbox", Integer.class));
+            assertThat(visible.orTimeout(5, TimeUnit.SECONDS).join()).isZero();
             return startBlocked(() -> report.get() == Completion.ALREADY_ACCEPTED);
         });
 
         assertThat(waiting.get(5, TimeUnit.SECONDS)).isTrue();
+        assertPendingEvent(claim.job().id(), 2);
     }
 
     @Test
@@ -466,6 +510,7 @@ class JobServiceApplicationTest {
             boolean firstWon = result == Completion.ACCEPTED;
             assertThat(JSON.readValue(get(JOBS + "/" + id).body(), JobPayload.class))
                     .isEqualTo(new JobPayload(id, "sample-pdf", "SUCCEEDED", firstWon ? 3 : 8));
+            assertPendingEvent(id, firstWon ? 3 : 8);
         }
     }
 
@@ -490,6 +535,7 @@ class JobServiceApplicationTest {
         assertThat(waiting.get(5, TimeUnit.SECONDS)).isEqualTo(rollback);
         assertThat(JSON.readValue(get(JOBS + "/" + job.id()).body(), JobPayload.class))
                 .isEqualTo(new JobPayload(job.id(), "sample-pdf", "SUCCEEDED", rollback ? 8 : 3));
+        assertPendingEvent(job.id(), rollback ? 8 : 3);
     }
 
     @Test
@@ -624,6 +670,8 @@ class JobServiceApplicationTest {
                 VALUES (?, ?, 'over-limit', 'sample-pdf', 'RUNNING', 9, clock_timestamp())
                 """, UUID.randomUUID(), tenant);
         migrations.target("5").load().migrate();
+        migrations.target("6").load().migrate();
+        assertThat(sql().queryForObject("SELECT count(*) FROM upgrade.job_succeeded_outbox", Integer.class)).isZero();
         assertThatThrownBy(() -> sql().update("UPDATE upgrade.jobs SET state = 'RETRY_WAIT' WHERE state = 'QUEUED'"))
                 .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("jobs_retry_check");
 

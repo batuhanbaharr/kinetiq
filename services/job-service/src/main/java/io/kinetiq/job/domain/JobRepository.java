@@ -17,6 +17,7 @@ public interface JobRepository {
 
     boolean failPdf(UUID tenant, UUID id, long fencingToken, FailureKind kind);
 
+    /** Atomically records JobSucceeded only for a newly accepted result. */
     Completion completePdf(UUID tenant, UUID id, long fencingToken, int pageCount);
 
     Optional<Job> find(UUID tenant, UUID id);
