@@ -24,6 +24,7 @@
         <module>contracts/pdf-worker</module>
         <module>services/job-service</module>
         <module>services/worker-service</module>
+        <module>services/reporting-service</module>
         <module>end-to-end</module>
     </modules>
 </project>

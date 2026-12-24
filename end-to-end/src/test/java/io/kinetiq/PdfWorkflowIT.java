@@ -40,6 +40,7 @@ class PdfWorkflowIT {
     private static final JsonMapper JSON = new JsonMapper();
     private static final Duration REQUEST_TIMEOUT = Duration.ofSeconds(3);
     private static final String TOPIC = "kinetiq.jobs.v1";
+    private final String tenant = UUID.randomUUID().toString();
 
     private record Job(UUID id, String fixtureId, String state, Integer pageCount, String retryAt) {}
 
@@ -66,13 +67,77 @@ class PdfWorkflowIT {
             }
             kafka.getDockerClient().pauseContainerCmd(kafka.getContainerId()).exec();
             try {
-                runWorkflow(false, kafka);
+                verifyReporting(kafka);
             } finally {
                 if (kafka.getCurrentContainerInfo().getState().getPaused()) {
                     kafka.getDockerClient().unpauseContainerCmd(kafka.getContainerId()).exec();
                 }
             }
         }
+    }
+
+    private void verifyReporting(KafkaContainer kafka) throws Exception {
+        try (var db = new PostgreSQLContainer("postgres:16");
+             var client = HttpClient.newBuilder().connectTimeout(REQUEST_TIMEOUT).build()) {
+            db.start();
+            int port;
+            try (var socket = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+                port = socket.getLocalPort();
+            }
+            var summary = get(URI.create("http://127.0.0.1:" + port + "/api/v1/reports/summary"));
+            var reporting = application("reporting-service", 0);
+            var env = reporting.environment();
+            env.put("SPRING_PROFILES_ACTIVE", "dev");
+            env.put("SERVER_PORT", Integer.toString(port));
+            env.put("KINETIQ_TENANT_ID", tenant);
+            env.put("SPRING_DATASOURCE_URL", db.getJdbcUrl());
+            env.put("SPRING_DATASOURCE_USERNAME", db.getUsername());
+            env.put("SPRING_DATASOURCE_PASSWORD", db.getPassword());
+            env.put("KINETIQ_KAFKA_BOOTSTRAP_SERVERS", kafka.getBootstrapServers());
+            env.put("KINETIQ_CONSUMER_ENABLED", "false");
+            try (var paused = new Service(reporting.start())) {
+                assertReport(paused, client, summary, 0, 0);
+                runWorkflow(false, kafka);
+                assertReport(paused, client, summary, 0, 0);
+            }
+
+            env.put("KINETIQ_CONSUMER_ENABLED", "true");
+            try (var active = new Service(reporting.start());
+                 var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()))) {
+                assertReport(active, client, summary, 1, 2);
+                // A correct total after just the first record could hide a stuck consumer.
+                await("reporting consumed both deliveries").atMost(Duration.ofSeconds(30)).until(() -> {
+                    active.checkRunning();
+                    var offsets = admin.listConsumerGroupOffsets("kinetiq-reporting-v1")
+                            .partitionsToOffsetAndMetadata().get(5, TimeUnit.SECONDS);
+                    if (offsets.size() != 1) {
+                        return false;
+                    }
+                    var committed = offsets.entrySet().iterator().next();
+                    if (committed.getValue().offset() < 2) {
+                        return false;
+                    }
+                    System.out.printf("Reporting %s next=%d%n", committed.getKey(), committed.getValue().offset());
+                    return true;
+                });
+                assertReport(active, client, summary, 1, 2);
+            }
+            try (var restarted = new Service(reporting.start())) {
+                assertReport(restarted, client, summary, 1, 2);
+            }
+        }
+    }
+
+    private static void assertReport(Service service, HttpClient client, HttpRequest summary, int jobs, int pages) {
+        var expected = JSON.readTree("{\"completedJobs\":%d,\"totalPages\":%d}".formatted(jobs, pages));
+        await("reporting summary").atMost(Duration.ofSeconds(30)).ignoreException(ConnectException.class)
+                .until(() -> {
+                    service.checkRunning();
+                    var response = client.send(summary, HttpResponse.BodyHandlers.ofString());
+                    assertEquals(200, response.statusCode(), response.body());
+                    return expected.equals(JSON.readTree(response.body()));
+                });
+        System.out.printf("Reporting pid=%d summary=%s%n", service.process().pid(), expected);
     }
 
     private void runWorkflow(boolean crash, KafkaContainer kafka) throws Exception {
@@ -94,7 +159,7 @@ class PdfWorkflowIT {
             var env = server.environment();
             env.put("SPRING_PROFILES_ACTIVE", "dev");
             env.put("SERVER_PORT", Integer.toString(httpPort));
-            env.put("KINETIQ_TENANT_ID", UUID.randomUUID().toString());
+            env.put("KINETIQ_TENANT_ID", tenant);
             env.put("SPRING_DATASOURCE_URL", db.getJdbcUrl());
             env.put("SPRING_DATASOURCE_USERNAME", db.getUsername());
             env.put("SPRING_DATASOURCE_PASSWORD", db.getPassword());
