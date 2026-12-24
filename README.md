@@ -24,7 +24,7 @@ The Job Service owns job identity, submission and execution state in PostgreSQL.
 
 Within the Job Service, packages follow use cases. The `submit` slice validates a command and decides whether a retry matches the winning job. The `query` slice reads by tenant and job ID. Both use the `domain.JobRepository` port. The PostgreSQL adapter in `infrastructure.persistence` implements that contract with Spring JDBC. The domain model has no persistence or HTTP dependencies; the `http` package handles shared response mapping and errors.
 
-Submission runs in one READ COMMITTED transaction. PostgreSQL enforces uniqueness on tenant and key. A losing insert reads the winner in a second statement, and the handler compares the fixture before returning. Reads use the same authoritative store. Introduce separate CQRS projections only for a concrete read workload. Keep explicit SQL for concurrency-sensitive operations such as job claims and lease and fencing operations. Conventional persistence may use JPA behind a port when a use case warrants it.
+Submission runs in one READ COMMITTED transaction. PostgreSQL enforces uniqueness on tenant and key. A losing insert reads the winner in a second statement, and the handler compares the fixture before returning. Reads use the same authoritative store. Reporting uses a separate projection for cross-job totals. Keep explicit SQL for concurrency-sensitive operations such as job claims and lease and fencing operations. Conventional persistence may use JPA behind a port when a use case warrants it.
 
 ### Publishing JobSucceeded
 
@@ -52,9 +52,33 @@ The key is the job UUID as a UTF-8 string. The value is the stored JSON, includi
 ```
 
 - **Delivery.** Enable the [polling relay](services/job-service/src/main/java/io/kinetiq/job/infrastructure/kafka/JobSucceededRelay.java) on one Job Service instance per database. It defaults to off. Completion always writes the outbox. A poll reads up to 16 due events and releases the connection before sending serially. Polls start one second after the last finishes. A failed send or mark ends the batch and schedules that event ten seconds later. Each send bounds metadata/buffer waits to 3 s, delivery to 10 s and the future wait to 12 s. Pending events remain eligible until published. Monitor pending age, failures and disk usage. There is no cleanup policy yet.
-- **Duplicates.** Publication is at least once assuming durable storage, eventual availability, valid configuration and a running relay. A crash or failed database write after the ack can repeat a send. Producer idempotence handles protocol retries within a session. An application resend can still get a new offset. A future consumer should insert a unique event ID and apply its local effect in one transaction before committing its offset. External effects need separate idempotency.
+- **Duplicates.** Publication is at least once assuming durable storage, eventual availability, valid configuration and a running relay. A crash or failed database write after the ack can repeat a send. Producer idempotence handles protocol retries within a session. An application resend can still get a new offset. Reporting persists a unique success before committing its offset. External effects need separate idempotency.
 - **Scaling.** Two active pollers can read the same row. To parallelize, claim a batch in a short transaction with `FOR UPDATE SKIP LOCKED`, persist a lease and ownership token, commit, then send. Fence the mark by token and reclaim expired leases. This still permits duplicates. A stable key usually routes a job to one partition while the partition count stays fixed. There is no global order or guarantee of commit order.
 - **Design.** Synchronous downstream calls couple availability. Direct Kafka sends can escape a rollback. A callback after commit can be lost on a crash. Kafka transactions can coordinate Kafka records and offsets, while our atomic boundary is PostgreSQL. Polling avoids running a WAL connector for one event. Revisit Debezium if polling latency or load becomes a problem. The native producer exposes acknowledgements directly. Spring Kafka would help with managed listener containers later. JSON is inspectable and stored once. Avro or Protobuf would add typed schemas and compatibility tooling. The job row remains authoritative. This is event-driven integration without event sourcing.
+
+### Reporting from committed successes
+
+```text
+Job Service PostgreSQL -> relay -> kinetiq.jobs.v1 (key = jobId)
+                                          |
+                              kinetiq-reporting-v1
+                                          |
+                         validate -> SQL commit -> offset commit
+                                          |
+GET /api/v1/reports/summary -> reporting PostgreSQL (successful_jobs)
+```
+
+The [Reporting Service](services/reporting-service) is a separate Spring Boot application. It has no dependency on the Job Service or its database. Logical ownership means only reporting controls its schema, migrations and writes. Two databases on one PostgreSQL instance could enforce separate access while sharing resources and outages. Compose uses a second instance with its own volume and login. This costs another process but works with existing initialized job volumes and avoids cross-service bootstrap scripts.
+
+This is CQRS for the reporting workload. Execution commands and authoritative job lookup stay in the Job Service. The independently stored read model is eventually consistent. A successful job lookup gives no read-your-writes guarantee for reports. Only consumed successes count. The stream cannot reconstruct job state, failures, pre-outbox history or expired events. There is no historical backfill.
+
+[The projection](services/reporting-service/src/main/java/io/kinetiq/reporting/infrastructure/persistence/PostgresSuccessfulJobs.java) stores one immutable fact per event and job. The primary key deduplicates event IDs. The job ID is globally unique just as it is in the producer. On either conflict a second READ COMMITTED statement checks both IDs, tenant, instant and page count. A match confirms a replay. A mismatch stops consumption. The fact itself is the durable deduplication marker. A separate inbox would be useful for several effects in one transaction. Query-time count and sum avoid a hot counter row but cost work proportional to the tenant's history. Revisit counters if measured read cost warrants them. Keep facts for as long as their totals or replay protection are needed.
+
+[The native Kafka client](services/reporting-service/src/main/java/io/kinetiq/reporting/infrastructure/kafka/ReportingConsumer.java) matches the producer dependency and makes the commit boundary explicit. Spring Kafka listener containers would reduce lifecycle and error handling code for more listeners. One thread subscribes, polls one record at a time and waits for the database transaction to commit. Auto-commit is off. Only then does it synchronously commit that partition's next offset. A lost acknowledgement or rebalance can cause replay. This provides idempotent database effects with at-least-once delivery while the records are available. No distributed transaction or external side effect is covered.
+
+- **Recovery.** Database, transaction and Kafka exceptions that reach the loop close the client and rejoin from group offsets after 1, 2, 4, 8, 16, then 30 seconds between attempts. A successful commit resets the delay. Kafka can also reconnect internally. Flyway needs the database at startup. Restart after correcting startup failures. On shutdown the owner thread finishes in-flight work and closes the client. A forced exit can leave a replay.
+- **Invalid input.** Expect exactly the seven v1 fields, canonical UUIDs, a matching UTF-8 job key, an offset timestamp representable at microsecond precision and a positive integer page count. Malformed input, tombstones, unsupported schemas and identity conflicts stop this consumer thread without acknowledging the record. Check the logged partition, offset and error class. Health goes down when the thread exits. Other partitions on this instance can also stall. Another member may encounter the same record. Inspect the source and retained record, repair the contract or deploy a compatible reader, reconcile affected data and restart. There is no automatic skip or dead-letter queue. Repeated infrastructure errors require investigation even if the thread is alive.
+- **Operations.** Monitor lag, retries and outbox age. Health alone cannot establish freshness. Use a single logical reporting database for every member of this group, including those serving different dev tenants. Each member handles all tenants in its assigned partitions. A new group or an invalid checkpoint starts at the earliest **retained** record. Retention can leave permanent gaps. After storage loss, restore the projection and align group checkpoints to the restored data before resuming. Starting an empty database with old offsets misses history. Replay from sufficiently early retained offsets is safe against intact facts.
 
 ## PDF worker contract
 
@@ -84,9 +108,9 @@ Use JDK 21 and a running Docker engine. On Docker Desktop with a non-default Uni
 ./mvnw --batch-mode --no-transfer-progress clean verify
 ```
 
-Local verification on 2026-12-23 with Temurin 21.0.12.1 and Docker Desktop passed all 61 tests in 2 min 42 s, with no failures, errors or skips. The breakdown was 4 contract, 39 Job Service, 15 Worker Service and 3 end-to-end tests. The unchanged PR #32 merge tree passed 59 tests locally. Its [main build](https://github.com/batuhanbaharr/kinetiq/actions/runs/51104240870) stopped before compilation when Maven Central returned HTTP 429 for the Spring Boot parent POM.
+Local verification on 2026-12-24 with Temurin 21.0.12.1 and Docker Desktop passed all 78 tests in 3 min 16 s, with no failures, errors or skips. The breakdown was 4 contract, 39 Job Service, 15 Worker Service, 17 Reporting Service and 3 end-to-end tests. The PR #36 merge tree passed 61 tests in the same environment.
 
-### Verify PDF processing across both services
+### Verify PDF processing and reporting
 
 Run the build above from the repository root. To limit the reactor to the workflow and its prerequisites, run `./mvnw -pl end-to-end -am clean verify`. No Compose stack, running services or local database credentials are required.
 
@@ -175,6 +199,63 @@ docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-s
   --formatter-property print.key=true --formatter-property print.partition=true --formatter-property print.offset=true
 ```
 
+### Run reporting and observe catch-up
+
+Build the JARs with the root verification command. For reporting alone use `./mvnw -pl services/reporting-service clean verify`. Use the same exported tenant and port settings in each relevant shell. Set a local `KINETIQ_DB_PASSWORD` for Compose and the Job Service. Set `KINETIQ_REPORTING_DB_PASSWORD` for Compose and Reporting before first use, or let it default to the local job password. Keep the passwords consistent with the initialized volumes. The reporting database binds to loopback port 5433 by default (`KINETIQ_REPORTING_DB_PORT`). Its internal address is `reporting-postgres:5432`.
+
+```sh
+export KINETIQ_TENANT_ID=9cfaf222-e08c-443c-b528-868f91c20542
+docker compose up -d --wait postgres reporting-postgres kafka
+docker compose run --rm kafka-init
+
+# Terminal 1
+KINETIQ_RELAY_ENABLED=true java -jar services/job-service/target/job-service-0.1.0-SNAPSHOT.jar --spring.profiles.active=dev
+# Terminal 2
+java -jar services/worker-service/target/worker-service-0.1.0-SNAPSHOT.jar
+# Terminal 3, initially serve reads with consumption disabled
+KINETIQ_CONSUMER_ENABLED=false java -jar services/reporting-service/target/reporting-service-0.1.0-SNAPSHOT.jar --spring.profiles.active=dev
+```
+
+Use a fresh tenant for a zero baseline. The dev endpoint trusts only the configured tenant. Caller-supplied headers and query parameters cannot switch it. This convention assumes trusted local users and provides no authentication. In terminal 4, use curl and jq. Repeat the job GET until it shows `SUCCEEDED` and two pages.
+
+```sh
+curl -fsS http://127.0.0.1:8081/api/v1/reports/summary
+job=$(curl -fsS http://127.0.0.1:8080/api/v1/jobs -H 'Content-Type: application/json' \
+  -H "Idempotency-Key: report-$(date +%s)" -d '{"fixtureId":"sample-pdf"}' | jq -er .id)
+curl -fsS "http://127.0.0.1:8080/api/v1/jobs/$job"
+curl -fsS http://127.0.0.1:8081/api/v1/reports/summary
+```
+
+With no other reporting consumer running, the summary stays unchanged. Stop terminal 3 with Ctrl-C and restart it with consumption enabled. Repeat the summary request until a fresh tenant shows `{"completedJobs":1,"totalPages":2}`. Stop reporting again, submit another PDF with a new key and wait for success. Restart against the same volume and group to observe two jobs and four pages.
+
+```sh
+# Terminal 3
+java -jar services/reporting-service/target/reporting-service-0.1.0-SNAPSHOT.jar --spring.profiles.active=dev
+
+# Terminal 4
+curl -fsS http://127.0.0.1:8081/api/v1/reports/summary
+docker compose exec reporting-postgres psql -U reporting -d reporting -c \
+  "SELECT event_id, job_id, tenant_id, occurred_at, page_count FROM successful_jobs WHERE tenant_id = '$KINETIQ_TENANT_ID' ORDER BY occurred_at"
+docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:29092 --list
+docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:29092 \
+  --describe --group kinetiq-reporting-v1 --members --verbose
+docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server kafka:29092 \
+  --describe --group kinetiq-reporting-v1
+```
+
+A group shares progress. A consumer instance owns a subset of partitions until a rebalance redistributes them. Use a separate inspection group for ad hoc reads. Polling advances the in-memory position even before SQL. A record offset identifies one log entry within its partition. CURRENT-OFFSET is the committed next position. LAG is LOG-END-OFFSET minus that checkpoint. A dash can mean no commit yet. Zero lag says nothing about unpublished outbox rows. Stop the JVMs and run `docker compose down` to retain the three volumes.
+
+#### Verify duplicate protection and replay
+
+```sh
+./mvnw -pl services/reporting-service -Dtest=ReportingConsumerTest test
+./mvnw -pl end-to-end -am -Dit.test='PdfWorkflowIT#publishesAfterOutage*' verify
+```
+
+The [consumer tests](services/reporting-service/src/test/java/io/kinetiq/reporting/infrastructure/kafka/ReportingConsumerTest.java) establish committed offset 1. A test listener fails after the real SQL commit for record 1. The replacement reads **offset 1 again**, preserves one job and two pages and commits 2. A later five-page success brings the total to two jobs and seven pages at checkpoint 3. A deferred foreign key also forces an actual database commit failure while a later record waits. Other cases verify a blocking malformed record and partition reassignment. See Surefire reports under `services/reporting-service/target/surefire-reports/`.
+
+The packaged workflow below exercises a **single event at different offsets**. The report stays empty with consumption disabled, reaches one job and two pages after both records are consumed, and survives a Reporting Service restart. Failsafe runs the three executable JARs against Kafka and two separate PostgreSQL containers.
+
 ### Failure experiments
 
 With the relay and worker running, stop the broker. Submit a new job, check its REST location and inspect the row. Repeat the query after the broker returns.
@@ -189,7 +270,7 @@ docker compose exec postgres psql -U kinetiq -d kinetiq -c \
 docker compose up -d --wait kafka
 ```
 
-Expect `SUCCEEDED` with a pending event, then a populated `published_at` after recovery. The broker volume retains the topic. Stop the JVMs with Ctrl-C and use `docker compose down` to preserve both named volumes.
+Expect `SUCCEEDED` with a pending event, then a populated `published_at` after recovery. The broker volume retains the topic. Stop the JVMs with Ctrl-C and use `docker compose down` to preserve the named volumes.
 
 To reproduce the ack gap, run the isolated Testcontainers case. It pauses Kafka before the Job Service starts, observes a failed send after successful processing, then resumes Kafka. A test-only PostgreSQL constraint rejects the first publication mark. A sequence advances even on rollback, allowing the second mark. The test compares both Kafka values against the original stored JSON and verifies publication. In one run, event `e534c687-50d3-4a96-bc04-46da40cead4a` with key `4d39b0eb-7531-4a91-a66c-11c89ca9ea17` appeared on partition 1 at offsets 0 and 1. IDs and partition assignments vary.
 
