@@ -15,6 +15,10 @@
 
     <dependencies>
         <dependency>
+            <groupId>io.micrometer</groupId>
+            <artifactId>micrometer-registry-prometheus</artifactId>
+        </dependency>
+        <dependency>
             <groupId>io.kinetiq</groupId>
             <artifactId>pdf-worker-contract</artifactId>
             <version>${project.version}</version>

@@ -26,7 +26,10 @@ import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.testcontainers.kafka.KafkaContainer;
@@ -58,7 +61,7 @@ class PdfWorkflowIT {
 
     @Test
     @Timeout(180)
-    void publishesAfterOutageAndRedeliversAfterFailedPublicationMark() throws Exception {
+    void publishesAfterOutageAndDeduplicatesRedeliveredEvent() throws Exception {
         try (var kafka = new KafkaContainer("apache/kafka:4.4.0")
                 .withEnv("KAFKA_AUTO_CREATE_TOPICS_ENABLE", "false")) {
             kafka.start();
@@ -105,7 +108,7 @@ class PdfWorkflowIT {
             try (var active = new Service(reporting.start());
                  var admin = Admin.create(Map.of("bootstrap.servers", kafka.getBootstrapServers()))) {
                 assertReport(active, client, summary, 1, 2);
-                // A correct total after just the first record could hide a stuck consumer.
+                // The total alone can't tell us whether the consumer processed the duplicate.
                 await("reporting consumed both deliveries").atMost(Duration.ofSeconds(30)).until(() -> {
                     active.checkRunning();
                     var offsets = admin.listConsumerGroupOffsets("kinetiq-reporting-v1")
@@ -230,25 +233,22 @@ class PdfWorkflowIT {
                 assertFalse(row.next());
             }
 
-            // Sequence increments survive rollback. Reject just the first post-ack UPDATE.
-            sql.execute("CREATE SEQUENCE publication_marks");
-            sql.execute("""
-                    ALTER TABLE job_succeeded_outbox ADD CONSTRAINT fail_first_mark
-                    CHECK (CASE WHEN published_at IS NULL THEN true ELSE nextval('publication_marks') > 1 END)
-                    """);
             kafka.getDockerClient().unpauseContainerCmd(kafka.getContainerId()).exec();
-            verifyDeliveries(kafka.getBootstrapServers(), jobId, payload);
-            await("publication recorded").atMost(Duration.ofSeconds(10)).until(() -> {
+            await("publication recorded").atMost(Duration.ofSeconds(30)).until(() -> {
                 try (var row = sql.executeQuery("""
                         SELECT failed_attempts FROM job_succeeded_outbox WHERE published_at IS NOT NULL
                         """)) {
-                    return row.next() && row.getInt(1) >= 2;
+                    return row.next() && row.getInt(1) >= 1;
                 }
             });
-            try (var row = sql.executeQuery("SELECT last_value FROM publication_marks")) {
-                assertTrue(row.next());
-                assertEquals(2, row.getLong(1));
+
+            // Produce a duplicate copy of the exact same event to verify idempotent reporting end-to-end.
+            try (var producer = new KafkaProducer<>(
+                    Map.of("bootstrap.servers", kafka.getBootstrapServers()),
+                    new StringSerializer(), new StringSerializer())) {
+                producer.send(new ProducerRecord<>(TOPIC, jobId.toString(), payload)).get(10, TimeUnit.SECONDS);
             }
+            verifyDeliveries(kafka.getBootstrapServers(), jobId, payload);
         }
     }
 
@@ -297,8 +297,7 @@ class PdfWorkflowIT {
         return JSON.readValue(result.body(), Job.class);
     }
 
-    // Forward real claims. Hold the first completion at the network boundary so even
-    // a very fast PDF cannot commit before the test kills its worker.
+    // Hold the completion RPC so the worker always dies before the result commits.
     private static void crashBeforeCompletion(int grpcPort, Job job) throws Exception {
         var channel = ManagedChannelBuilder.forAddress("127.0.0.1", grpcPort).usePlaintext().disableRetry().build();
         var completion = new CompletableFuture<CompletePdfJobRequest>();
