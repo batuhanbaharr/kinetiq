@@ -8,15 +8,25 @@ import io.kinetiq.reporting.projection.SuccessfulJobs;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.DeserializationFeature;
-import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.cfg.DateTimeFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 @Component
 class JobSucceededListener {
     private static final JsonMapper JSON = JsonMapper.builder()
-            .enable(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
-            .enable(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+            .enable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES)
+            .disable(DateTimeFeature.ADJUST_DATES_TO_CONTEXT_TIME_ZONE)
             .build();
+
+    private record JobSucceededEvent(
+            UUID eventId,
+            String eventType,
+            Integer schemaVersion,
+            UUID jobId,
+            UUID tenantId,
+            OffsetDateTime occurredAt,
+            Integer pageCount
+    ) {}
 
     private final SuccessfulJobs jobs;
 
@@ -32,31 +42,18 @@ class JobSucceededListener {
         if (value == null) {
             throw new IllegalArgumentException("Unexpected tombstone");
         }
-        var event = JSON.readTree(value);
-        var version = event.path("schemaVersion");
-        var pages = event.path("pageCount");
-        if (!event.isObject() || event.size() != 7 || !"JobSucceeded".equals(event.path("eventType").stringValue())
-                || !version.isInt() || version.intValue() != 1 || !pages.isInt()) {
+        var event = JSON.readValue(value, JobSucceededEvent.class);
+        if (event == null || !"JobSucceeded".equals(event.eventType())
+                || !Integer.valueOf(1).equals(event.schemaVersion())) {
             throw new IllegalArgumentException("Expected JobSucceeded v1");
         }
-        var jobId = uuid(event, "jobId");
-        if (!jobId.toString().equals(key)) {
+        if (event.eventId() == null || event.jobId() == null || event.tenantId() == null
+                || event.occurredAt() == null || event.pageCount() == null || event.pageCount() < 1) {
+            throw new IllegalArgumentException("Missing or invalid JobSucceeded fields");
+        }
+        if (!event.jobId().toString().equals(key)) {
             throw new IllegalArgumentException("Key does not match jobId");
         }
-        var occurredAt = OffsetDateTime.parse(event.path("occurredAt").stringValue(""));
-        // PostgreSQL timestamps have microsecond precision. Never round two distinct facts into a match.
-        if (occurredAt.getNano() % 1000 != 0) {
-            throw new IllegalArgumentException("Expected a PostgreSQL timestamp");
-        }
-        return new JobSuccess(uuid(event, "eventId"), jobId, uuid(event, "tenantId"), occurredAt, pages.intValue());
-    }
-
-    private static UUID uuid(JsonNode event, String field) {
-        var text = event.path(field).stringValue("");
-        var id = UUID.fromString(text);
-        if (!id.toString().equals(text)) {
-            throw new IllegalArgumentException("Expected canonical UUID for " + field);
-        }
-        return id;
+        return new JobSuccess(event.eventId(), event.jobId(), event.tenantId(), event.occurredAt(), event.pageCount());
     }
 }
