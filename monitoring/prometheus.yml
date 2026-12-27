@@ -1,0 +1,25 @@
+global:
+  scrape_interval: 5s
+  scrape_timeout: 4s
+
+scrape_configs:
+  - job_name: job-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["job-service:9000"]
+  - job_name: reporting-service
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["reporting-service:9000"]
+  - job_name: worker-service
+    dns_sd_configs:
+      - names: [worker-service]
+        type: A
+        port: 9000
+        refresh_interval: 5s
+  - job_name: held-worker
+    dns_sd_configs:
+      - names: [held-worker]
+        type: A
+        port: 9000
+        refresh_interval: 5s

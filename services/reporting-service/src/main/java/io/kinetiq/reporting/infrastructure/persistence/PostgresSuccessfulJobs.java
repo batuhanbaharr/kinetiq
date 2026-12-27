@@ -19,14 +19,14 @@ class PostgresSuccessfulJobs implements SuccessfulJobs {
 
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public void record(JobSuccess success) {
+    public boolean record(JobSuccess success) {
         int inserted = jdbc.sql("""
                 INSERT INTO successful_jobs (event_id, job_id, tenant_id, occurred_at, page_count)
                 VALUES (:eventId, :jobId, :tenantId, :occurredAt, :pageCount)
                 ON CONFLICT DO NOTHING
                 """).paramSource(success).update();
         if (inserted == 1) {
-            return;
+            return true;
         }
 
         // A fresh READ COMMITTED snapshot includes a concurrent winner of either unique index.
@@ -40,6 +40,7 @@ class PostgresSuccessfulJobs implements SuccessfulJobs {
         if (!replay) {
             throw new IllegalStateException("Conflicting JobSucceeded identity");
         }
+        return false;
     }
 
     @Override

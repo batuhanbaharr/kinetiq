@@ -24,4 +24,6 @@ jobs:
           cache: maven
           cache-jdk: false
           cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Validate Compose profiles
+        run: KINETIQ_DB_PASSWORD="$(openssl rand -hex 24)" docker compose --profile '*' config --quiet
       - run: ./mvnw --batch-mode --no-transfer-progress clean verify

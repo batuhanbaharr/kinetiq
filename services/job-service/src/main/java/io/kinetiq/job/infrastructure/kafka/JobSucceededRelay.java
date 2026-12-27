@@ -7,6 +7,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PreDestroy;
 import org.apache.kafka.clients.producer.KafkaProducer;
 import org.apache.kafka.clients.producer.ProducerConfig;
@@ -21,25 +23,27 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
-import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 /** Enable on one Job Service instance per database. No transaction spans a send. */
 @Component
-@EnableScheduling
 @ConditionalOnProperty(name = "kinetiq.relay.enabled", havingValue = "true")
 class JobSucceededRelay {
     private static final Logger LOG = LoggerFactory.getLogger(JobSucceededRelay.class);
     private static final String TOPIC = "kinetiq.jobs.v1";
 
-    private record Pending(UUID eventId, UUID jobId, String payload) {}
+    record Pending(UUID eventId, UUID jobId, String payload) {}
 
     private final JdbcClient jdbc;
     private final String bootstrapServers;
+    private final Counter failures;
+    private volatile boolean closing;
     private KafkaProducer<String, String> producer;
 
-    JobSucceededRelay(JdbcClient jdbc, @Value("${kinetiq.kafka.bootstrap-servers}") String bootstrapServers) {
+    JobSucceededRelay(JdbcClient jdbc, MeterRegistry registry,
+                      @Value("${kinetiq.kafka.bootstrap-servers}") String bootstrapServers) {
+        failures = registry.counter("kinetiq.publication.failures");
         this.jdbc = jdbc;
         this.bootstrapServers = bootstrapServers;
     }
@@ -55,18 +59,18 @@ class JobSucceededRelay {
                 """).query(Pending.class).list();
 
         for (var event : batch) {
+            if (closing || Thread.currentThread().isInterrupted()) {
+                return;
+            }
             RecordMetadata ack = null;
             try {
-                var record = new ProducerRecord<>(TOPIC, event.jobId().toString(), event.payload());
-                ack = producer().send(record).get(12, TimeUnit.SECONDS);
-                jdbc.sql("""
-                        UPDATE job_succeeded_outbox SET published_at = clock_timestamp()
-                        WHERE event_id = ? AND published_at IS NULL
-                        """).param(event.eventId()).update();
+                ack = send(event);
+                markPublished(event.eventId());
             } catch (InterruptedException | InterruptException interrupted) {
                 Thread.currentThread().interrupt();
                 return;
             } catch (KafkaException | ExecutionException | TimeoutException | DataAccessException failure) {
+                failures.increment();
                 // PostgreSQL exception messages can include the entire failing row.
                 LOG.warn("JobSucceeded {} publication uncertain (ack={}, error={})",
                         event.eventId(), ack, failure.getClass().getSimpleName());
@@ -81,7 +85,22 @@ class JobSucceededRelay {
         }
     }
 
-    private synchronized KafkaProducer<String, String> producer() {
+    RecordMetadata send(Pending event) throws InterruptedException, ExecutionException, TimeoutException {
+        var record = new ProducerRecord<>(TOPIC, event.jobId().toString(), event.payload());
+        return producer().send(record).get(12, TimeUnit.SECONDS);
+    }
+
+    void markPublished(UUID eventId) {
+        jdbc.sql("""
+                UPDATE job_succeeded_outbox SET published_at = clock_timestamp()
+                WHERE event_id = ? AND published_at IS NULL
+                """).param(eventId).update();
+    }
+
+    private synchronized KafkaProducer<String, String> producer() throws InterruptedException {
+        if (closing) {
+            throw new InterruptedException("Closing relay");
+        }
         if (producer == null) {
             producer = new KafkaProducer<>(Map.of(
                     ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, bootstrapServers,
@@ -97,6 +116,7 @@ class JobSucceededRelay {
 
     @PreDestroy
     synchronized void close() {
+        closing = true;
         if (producer != null) {
             producer.close(Duration.ofSeconds(3));
         }

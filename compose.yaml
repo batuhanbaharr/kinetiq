@@ -1,3 +1,18 @@
+x-spring: &spring
+  SPRING_PROFILES_ACTIVE: dev
+  SERVER_ADDRESS: 0.0.0.0
+  MANAGEMENT_SERVER_PORT: 9000
+  MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,prometheus
+  KINETIQ_TENANT_ID: ${KINETIQ_TENANT_ID:-9cfaf222-e08c-443c-b528-868f91c20542}
+  KINETIQ_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+
+x-probe: &probe
+  test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/actuator/health/readiness"]
+  interval: 5s
+  timeout: 4s
+  retries: 5
+  start_period: 30s
+
 services:
   postgres:
     image: postgres:16
@@ -10,7 +25,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "kinetiq", "-d", "kinetiq"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "kinetiq", "-d", "kinetiq"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -26,7 +41,7 @@ services:
     volumes:
       - reporting-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "reporting", "-d", "reporting"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "reporting", "-d", "reporting"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -67,7 +82,103 @@ services:
       --bootstrap-server kafka:29092 --create --if-not-exists
       --topic kinetiq.jobs.v1 --partitions 3 --replication-factor 1
 
+  job-service:
+    build:
+      context: .
+      args: { SERVICE: job-service }
+    environment:
+      <<: *spring
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/kinetiq
+      KINETIQ_DB_PASSWORD: ${KINETIQ_DB_PASSWORD}
+      KINETIQ_GRPC_ADDRESS: 0.0.0.0
+      KINETIQ_RELAY_ENABLED: "true"
+    ports:
+      - "127.0.0.1:${KINETIQ_HTTP_PORT:-8080}:8080"
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck: *probe
+    stop_grace_period: 45s
+
+  reporting-service:
+    build:
+      context: .
+      args: { SERVICE: reporting-service }
+    environment:
+      <<: *spring
+      SPRING_DATASOURCE_URL: jdbc:postgresql://reporting-postgres:5432/reporting
+      KINETIQ_REPORTING_DB_PASSWORD: ${KINETIQ_REPORTING_DB_PASSWORD:-${KINETIQ_DB_PASSWORD}}
+    ports:
+      - "127.0.0.1:${KINETIQ_REPORTING_HTTP_PORT:-8081}:8081"
+    depends_on:
+      reporting-postgres: { condition: service_healthy }
+    healthcheck: *probe
+    stop_grace_period: 45s
+
+  worker-service: &worker
+    build:
+      context: .
+      args: { SERVICE: worker-service }
+    environment:
+      KINETIQ_GRPC_HOST: job-service
+      KINETIQ_METRICS_PORT: 9000
+    depends_on:
+      job-service: { condition: service_healthy }
+    restart: on-failure
+    stop_grace_period: 20s
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/metrics"]
+
+  held-worker:
+    <<: *worker
+    profiles: [failure]
+    build:
+      context: .
+      args: { SERVICE: worker-service }
+      target: held
+    restart: "no"
+
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    # Limit how long old worker targets appear after a Prometheus restart.
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --query.lookback-delta=15s
+    profiles: [monitoring]
+    ports:
+      - "127.0.0.1:${KINETIQ_PROMETHEUS_PORT:-9091}:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus-data:/prometheus
+
+  grafana:
+    image: grafana/grafana:12.1.1
+    profiles: [monitoring]
+    environment:
+      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    ports:
+      - "127.0.0.1:${KINETIQ_GRAFANA_PORT:-3000}:3000"
+    volumes:
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./monitoring/grafana/overview.json:/etc/kinetiq/overview.json:ro
+      - grafana-data:/var/lib/grafana
+
+  k6:
+    image: grafana/k6:1.2.3
+    profiles: [load]
+    volumes:
+      - ./lab:/scripts:ro
+    command: ["run", "/scripts/workload.js"]
+
 volumes:
+  prometheus-data:
+  grafana-data:
   postgres-data:
   kafka-data:
   reporting-data:

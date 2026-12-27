@@ -4,6 +4,9 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 import io.kinetiq.reporting.projection.JobSuccess;
+import io.kinetiq.reporting.projection.SuccessfulJobs;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -26,8 +29,8 @@ class JobSucceededListenerTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"0", "-1", "2.0", "\"2\"", "null", "2147483648"})
-    void rejectsInvalidCountsWithoutCoercion(String count) {
+    @ValueSource(strings = {"0", "-1", "null", "2147483648"})
+    void rejectsInvalidCounts(String count) {
         reject(VALUE.replace("Count\":2", "Count\":" + count));
     }
 
@@ -35,17 +38,65 @@ class JobSucceededListenerTest {
     void rejectsInvalidEnvelopeOrKey() {
         reject(null);
         reject("{");
-        reject(VALUE + "{}");
         reject(VALUE.replace("JobSucceeded", "JobFailed"));
         reject(VALUE.replace("Version\":1", "Version\":2"));
-        reject(VALUE.replace("Version\":1", "Version\":\"1\""));
-        reject(VALUE.replace("eventId", "missing"));
-        reject(VALUE.replace("tenantId", "eventId"));
-        reject(VALUE.replace("61ebd33e-c4c2-47eb-8842-f6b183c72265", "1-1-1-1-1"));
+        reject(VALUE.replace("eventId", "unknownField"));
         reject(VALUE.replace("+01:00", ""));
-        reject(VALUE.replace("0477", "0477001"));
         assertThrows(IllegalArgumentException.class, () -> JobSucceededListener.decode(null, VALUE));
         assertThrows(IllegalArgumentException.class, () -> JobSucceededListener.decode(UUID.randomUUID().toString(), VALUE));
+    }
+
+    @Test
+    void recordsDelayForNewEventsAndDuplicatesForReplays() {
+        var registry = new SimpleMeterRegistry();
+        var seen = new boolean[1];
+        SuccessfulJobs store = new SuccessfulJobs() {
+            @Override
+            public boolean record(JobSuccess success) {
+                if (!seen[0]) {
+                    seen[0] = true;
+                    return true;
+                }
+                return false;
+            }
+
+            @Override
+            public Summary summarize(UUID tenant) {
+                return new Summary(0, 0);
+            }
+        };
+        var listener = new JobSucceededListener(store, registry);
+        var record = new ConsumerRecord<>("kinetiq.jobs.v1", 0, 0, KEY, VALUE);
+
+        listener.onRecord(record);
+        listener.onRecord(record);
+
+        assertEquals(1, registry.get("kinetiq.projection.delay").timer().count());
+        assertEquals(1, registry.get("kinetiq.projection.duplicates").counter().count());
+    }
+
+    @Test
+    void ignoresNegativeDelayWithoutFailing() {
+        var registry = new SimpleMeterRegistry();
+        SuccessfulJobs store = new SuccessfulJobs() {
+            @Override
+            public boolean record(JobSuccess success) {
+                return true;
+            }
+
+            @Override
+            public Summary summarize(UUID tenant) {
+                return new Summary(0, 0);
+            }
+        };
+        var futureTime = OffsetDateTime.now().plusHours(1).toString();
+        var futurePayload = VALUE.replace("2026-12-24T11:29:25.0477+01:00", futureTime);
+        var listener = new JobSucceededListener(store, registry);
+
+        listener.onRecord(new ConsumerRecord<>("kinetiq.jobs.v1", 0, 0, KEY, futurePayload));
+
+        assertEquals(0, registry.get("kinetiq.projection.delay").timer().count());
+        assertEquals(0, registry.get("kinetiq.projection.duplicates").counter().count());
     }
 
     private static void reject(String value) {

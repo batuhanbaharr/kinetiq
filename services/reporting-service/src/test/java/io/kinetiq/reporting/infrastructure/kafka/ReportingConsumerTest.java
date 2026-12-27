@@ -6,9 +6,12 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import io.kinetiq.reporting.ReportingServiceApplication;
+import io.kinetiq.reporting.projection.JobSuccess;
 import io.kinetiq.reporting.projection.SuccessfulJobs;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -21,7 +24,7 @@ import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.health.contributor.Status;
 import org.springframework.context.ConfigurableApplicationContext;
-import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.kafka.KafkaContainer;
@@ -38,6 +41,7 @@ class ReportingConsumerTest {
     private static final TopicPartition PARTITION = new TopicPartition(TOPIC, 0);
     private final UUID tenant = UUID.randomUUID();
     private final LinkedBlockingQueue<Long> attempts = new LinkedBlockingQueue<>();
+    private final AtomicBoolean failDatabase = new AtomicBoolean();
 
     @Container
     final PostgreSQLContainer db = new PostgreSQLContainer("postgres:16");
@@ -101,17 +105,10 @@ class ReportingConsumerTest {
     }
 
     @Test
-    void retriesAfterCommitFailureWithoutSkippingQueuedWork() throws Exception {
+    void retriesAfterDatabaseFailureWithoutSkippingQueuedWork() throws Exception {
         startConsumer(false);
         establishCheckpoint();
-        var sql = app.getBean(JdbcTemplate.class);
-        // Reject new rows at COMMIT, after the INSERT has returned successfully.
-        sql.execute("CREATE TABLE allowed_counts (pages integer PRIMARY KEY)");
-        sql.execute("""
-                ALTER TABLE successful_jobs ADD CONSTRAINT block_commit
-                FOREIGN KEY (page_count) REFERENCES allowed_counts (pages)
-                DEFERRABLE INITIALLY DEFERRED NOT VALID
-                """);
+        failDatabase.set(true);
         send(tenant, 2);
         send(tenant, 5);
         assertEquals(1L, attempts.poll(20, TimeUnit.SECONDS));
@@ -119,7 +116,7 @@ class ReportingConsumerTest {
         assertEquals(1, committed());
         assertSummary(0, 0);
 
-        sql.execute("ALTER TABLE successful_jobs DROP CONSTRAINT block_commit");
+        failDatabase.set(false);
         awaitCommit(3);
         assertSummary(2, 7);
     }
@@ -128,7 +125,8 @@ class ReportingConsumerTest {
     void redistributesPartitionsWhenASecondMemberJoinsAndTheFirstLeaves() throws Exception {
         startConsumer(false);
         establishCheckpoint();
-        var second = new ReportingConsumer(new JobSucceededListener(jobs), kafka.getBootstrapServers());
+        var second = new ReportingConsumer(new JobSucceededListener(jobs, app.getBean(MeterRegistry.class)),
+                app.getBean(MeterRegistry.class), kafka.getBootstrapServers());
         second.start();
         try {
             awaitAssignments(List.of(1, 2));
@@ -163,7 +161,21 @@ class ReportingConsumerTest {
     }
 
     private void startConsumer(boolean failAfterCommit) {
-        var listener = new JobSucceededListener(jobs) {
+        SuccessfulJobs guarded = new SuccessfulJobs() {
+            @Override
+            public boolean record(JobSuccess success) {
+                if (failDatabase.get()) {
+                    throw new DataAccessResourceFailureException("Simulated database failure");
+                }
+                return jobs.record(success);
+            }
+
+            @Override
+            public Summary summarize(UUID tenantId) {
+                return jobs.summarize(tenantId);
+            }
+        };
+        var listener = new JobSucceededListener(guarded, app.getBean(MeterRegistry.class)) {
             @Override
             void onRecord(ConsumerRecord<String, String> record) {
                 attempts.add(record.offset());
@@ -174,7 +186,7 @@ class ReportingConsumerTest {
                 }
             }
         };
-        consumer = new ReportingConsumer(listener, kafka.getBootstrapServers());
+        consumer = new ReportingConsumer(listener, app.getBean(MeterRegistry.class), kafka.getBootstrapServers());
         consumer.start();
     }
 

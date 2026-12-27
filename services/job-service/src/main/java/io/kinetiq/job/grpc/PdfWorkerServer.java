@@ -17,8 +17,9 @@ import org.springframework.stereotype.Component;
 public class PdfWorkerServer {
     private final Server server;
 
-    PdfWorkerServer(PdfWorkerAdapter adapter, @Value("${kinetiq.grpc.port}") int port) {
-        server = NettyServerBuilder.forAddress(new InetSocketAddress("127.0.0.1", port))
+    PdfWorkerServer(PdfWorkerAdapter adapter, @Value("${kinetiq.grpc.port}") int port,
+                           @Value("${kinetiq.grpc.address:127.0.0.1}") String address) {
+        server = NettyServerBuilder.forAddress(new InetSocketAddress(address, port))
                 .addService(adapter)
                 .build();
     }

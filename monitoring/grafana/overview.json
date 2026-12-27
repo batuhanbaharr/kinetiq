@@ -1,0 +1,700 @@
+{
+  "uid": "kinetiq",
+  "title": "Kinetiq - System Overview",
+  "schemaVersion": 40,
+  "version": 1,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Scrape health",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "spanNulls": false,
+            "fillOpacity": 0
+          }
+        }
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "up",
+          "legendFormat": "{{job}} · {{instance}}",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Execution throughput",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 8}
+        }
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(kinetiq_jobs_submitted_total[1m])",
+          "legendFormat": "jobs submitted",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "expr": "rate(kinetiq_jobs_succeeded_total[1m])",
+          "legendFormat": "jobs succeeded",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "C",
+          "expr": "rate(kinetiq_jobs_failed_total[1m])",
+          "legendFormat": "jobs failed",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Queued and running jobs",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 8}
+        }
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kinetiq_jobs_queued",
+          "legendFormat": "queued",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "expr": "kinetiq_jobs_running",
+          "legendFormat": "running (includes expired)",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Worker participation · attempts/s",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {
+        "x": 12,
+        "y": 7,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "custom": {
+            "spanNulls": false,
+            "fillOpacity": 0
+          }
+        }
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(kinetiq_worker_attempts_total[1m])",
+          "legendFormat": "{{job}} · {{instance}}",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "First claim wait",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 8}
+        }
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(kinetiq_queue_wait_seconds_bucket[1m])))",
+          "legendFormat": "P50",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(kinetiq_queue_wait_seconds_bucket[1m])))",
+          "legendFormat": "P95",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(kinetiq_queue_wait_seconds_bucket[1m])))",
+          "legendFormat": "P99",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Worker processing",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 8}
+        }
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(kinetiq_worker_processing_seconds_bucket[1m])))",
+          "legendFormat": "P50",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(kinetiq_worker_processing_seconds_bucket[1m])))",
+          "legendFormat": "P95",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(kinetiq_worker_processing_seconds_bucket[1m])))",
+          "legendFormat": "P99",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "HTTP requests and errors",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 8}
+        }
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (job, method, uri) (rate(http_server_requests_seconds_count{uri=~\"/api/.*\"}[1m]))",
+          "legendFormat": "{{job}} {{method}} {{uri}}",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (job, status) (rate(http_server_requests_seconds_count{uri=~\"/api/.*\",status=~\"[45]..\"}[1m]))",
+          "legendFormat": "{{job}} {{status}} errors",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "HTTP response time",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {
+        "x": 12,
+        "y": 21,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 8}
+        }
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum by (le, job) (rate(http_server_requests_seconds_bucket{uri=~\"/api/.*\"}[1m])))",
+          "legendFormat": "P50 {{job}}",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le, job) (rate(http_server_requests_seconds_bucket{uri=~\"/api/.*\"}[1m])))",
+          "legendFormat": "P95 {{job}}",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (le, job) (rate(http_server_requests_seconds_bucket{uri=~\"/api/.*\"}[1m])))",
+          "legendFormat": "P99 {{job}}",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Retries and ownership",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "custom": {
+            "spanNulls": false,
+            "fillOpacity": 0
+          }
+        }
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(kinetiq_jobs_retried_total[1m])",
+          "legendFormat": "jobs retried",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "expr": "rate(kinetiq_leases_expired_total[1m])",
+          "legendFormat": "leases expired",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "C",
+          "expr": "rate(kinetiq_completions_rejected_total[1m])",
+          "legendFormat": "completions rejected",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "D",
+          "expr": "rate(kinetiq_completions_repeated_total[1m])",
+          "legendFormat": "completions repeated",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Lease renewal",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "custom": {
+            "spanNulls": false,
+            "fillOpacity": 0
+          }
+        }
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(kinetiq_worker_renewals_total[1m])",
+          "legendFormat": "renewed · {{instance}}",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "expr": "rate(kinetiq_worker_heartbeat_failures_total[1m])",
+          "legendFormat": "failed · {{instance}}",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Pending outbox events",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {
+        "x": 0,
+        "y": 35,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 8}
+        }
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kinetiq_outbox_pending",
+          "legendFormat": "pending",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Oldest pending event",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {
+        "x": 12,
+        "y": 35,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 8}
+        }
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kinetiq_outbox_oldest_seconds",
+          "legendFormat": "age",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Publication and delivery",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {
+        "x": 0,
+        "y": 42,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "custom": {
+            "spanNulls": false,
+            "fillOpacity": 0
+          }
+        }
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(kinetiq_publication_failures_total[1m])",
+          "legendFormat": "publication failures",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "expr": "rate(kinetiq_projection_duplicates_total[1m])",
+          "legendFormat": "projection duplicates",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "C",
+          "expr": "rate(kinetiq_consumer_processing_failures_total[1m])",
+          "legendFormat": "consumer processing failures",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Reporting projection delay",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {
+        "x": 12,
+        "y": 42,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 8}
+        }
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.50, sum by (le) (rate(kinetiq_projection_delay_seconds_bucket[1m])))",
+          "legendFormat": "P50",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(kinetiq_projection_delay_seconds_bucket[1m])))",
+          "legendFormat": "P95",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99, sum by (le) (rate(kinetiq_projection_delay_seconds_bucket[1m])))",
+          "legendFormat": "P99",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "Reporting consumer thread",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {
+        "x": 0,
+        "y": 49,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "spanNulls": false,
+            "fillOpacity": 0
+          }
+        }
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "kinetiq_consumer_alive",
+          "legendFormat": "alive",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "type": "timeseries",
+      "title": "Database pool utilization",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {
+        "x": 12,
+        "y": 49,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 8}
+        }
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "hikaricp_connections_active / hikaricp_connections_max",
+          "legendFormat": "{{job}} {{pool}}",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "Process CPU",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {
+        "x": 0,
+        "y": 56,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 8}
+        }
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "process_cpu_usage",
+          "legendFormat": "{{job}} · {{instance}}",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "JVM heap used",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {
+        "x": 12,
+        "y": 56,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 8}
+        }
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (job, instance) (jvm_memory_used_bytes{area=\"heap\"})",
+          "legendFormat": "{{job}} · {{instance}}",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "GC pause fraction",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {
+        "x": 0,
+        "y": 63,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 8}
+        }
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (job, instance) (rate(jvm_gc_pause_seconds_sum[1m]))",
+          "legendFormat": "{{job}} · {{instance}}",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "JVM live threads",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {
+        "x": 12,
+        "y": 63,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 8}
+        }
+      },
+      "options": {"legend": {"displayMode": "list", "placement": "bottom"}, "tooltip": {"mode": "multi"}},
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "jvm_threads_live_threads",
+          "legendFormat": "{{job}} · {{instance}}",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    }
+  ]
+}

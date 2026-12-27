@@ -1,0 +1,2 @@
+events,published,send_failures,first_submission,last_completion,last_publication,pending_at_last_completion,mean_delay,p95_delay,drain_time
+1800,1800,0,2026-12-25 17:13:15.559804+00,2026-12-25 17:14:45.515573+00,2026-12-25 17:15:21.292532+00,520,00:00:17.893559,00:00:33.233166,00:00:35.776959

@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="360" viewBox="0 0 960 360" role="img" aria-labelledby="title description">
+  <title id="title">Throughput by worker count, in successful jobs per second</title>
+  <desc id="description">Lines show the range of three trials and diamonds mark the median. With one, two and four workers, series A reached 29.20, 43.66 and 43.77 jobs per second. Series B reached 19.96, 38.42 and 41.73.</desc>
+  <rect width="960" height="360" rx="10" fill="#141920"/>
+  <g font-family="Arial, Helvetica, sans-serif" font-size="16" fill="#ecf1f8">
+    <text x="26" y="34" font-size="20" font-weight="bold">Successful jobs per second</text>
+    <path d="M398 28h48 M398 22v12 M446 22v12" fill="none" stroke="#bcc8d6" stroke-width="2"/>
+    <text x="458" y="34" fill="#c6d0dd">Trial range</text>
+    <path d="M584 20l8 8-8 8-8-8z" fill="#ecf1f8"/>
+    <text x="602" y="34" fill="#c6d0dd">Median</text>
+    <text x="26" y="78" fill="#aebdce">Workers</text>
+    <text x="109" y="78" fill="#aebdce">Series</text>
+    <text x="929" y="78" text-anchor="end" fill="#aebdce">Median</text>
+    <path d="M24 50H936 M24 91H936 M24 175H936 M24 259H936" fill="none" stroke="#3b4552"/>
+    <path d="M199 91V340" stroke="#333f4d"/><text x="199" y="78" text-anchor="middle" fill="#aebdce">0</text>
+    <path d="M299 91V340" stroke="#333f4d"/><text x="299" y="78" text-anchor="middle" fill="#aebdce">10</text>
+    <path d="M399 91V340" stroke="#333f4d"/><text x="399" y="78" text-anchor="middle" fill="#aebdce">20</text>
+    <path d="M499 91V340" stroke="#333f4d"/><text x="499" y="78" text-anchor="middle" fill="#aebdce">30</text>
+    <path d="M599 91V340" stroke="#333f4d"/><text x="599" y="78" text-anchor="middle" fill="#aebdce">40</text>
+    <path d="M699 91V340" stroke="#333f4d"/><text x="699" y="78" text-anchor="middle" fill="#aebdce">50</text>
+    <path d="M799 91V340" stroke="#333f4d"/><text x="799" y="78" text-anchor="middle" fill="#aebdce">60</text>
+    <text x="53" y="140" font-size="22" font-weight="bold" text-anchor="middle">1</text>
+    <g fill="#60daca" transform="translate(0 116)">
+      <text x="130" y="6" text-anchor="middle">A</text>
+      <path d="M427.67 0H582.0 M427.67 -6v12 M582.0 -6v12" stroke="#60daca" stroke-width="2.5"/>
+      <path d="M490.98 -9l9 9-9 9-9-9z" stroke="#141920" stroke-width="1.5"/>
+      <text x="929" y="6" font-size="18" font-weight="bold" text-anchor="end">29.20</text>
+    </g>
+    <g fill="#ffbf69" transform="translate(0 150)">
+      <text x="130" y="6" text-anchor="middle">B</text>
+      <path d="M392.03 0H444.74 M392.03 -6v12 M444.74 -6v12" stroke="#ffbf69" stroke-width="2.5"/>
+      <path d="M398.64 -9l9 9-9 9-9-9z" stroke="#141920" stroke-width="1.5"/>
+      <text x="929" y="6" font-size="18" font-weight="bold" text-anchor="end">19.96</text>
+    </g>
+    <text x="53" y="224" font-size="22" font-weight="bold" text-anchor="middle">2</text>
+    <g fill="#60daca" transform="translate(0 200)">
+      <text x="130" y="6" text-anchor="middle">A</text>
+      <path d="M634.16 0H708.42 M634.16 -6v12 M708.42 -6v12" stroke="#60daca" stroke-width="2.5"/>
+      <path d="M635.6 -9l9 9-9 9-9-9z" stroke="#141920" stroke-width="1.5"/>
+      <text x="929" y="6" font-size="18" font-weight="bold" text-anchor="end">43.66</text>
+    </g>
+    <g fill="#ffbf69" transform="translate(0 234)">
+      <text x="130" y="6" text-anchor="middle">B</text>
+      <path d="M555.66 0H728.91 M555.66 -6v12 M728.91 -6v12" stroke="#ffbf69" stroke-width="2.5"/>
+      <path d="M583.21 -9l9 9-9 9-9-9z" stroke="#141920" stroke-width="1.5"/>
+      <text x="929" y="6" font-size="18" font-weight="bold" text-anchor="end">38.42</text>
+    </g>
+    <text x="53" y="308" font-size="22" font-weight="bold" text-anchor="middle">4</text>
+    <g fill="#60daca" transform="translate(0 284)">
+      <text x="130" y="6" text-anchor="middle">A</text>
+      <path d="M397.83 0H638.0 M397.83 -6v12 M638.0 -6v12" stroke="#60daca" stroke-width="2.5"/>
+      <path d="M636.68 -9l9 9-9 9-9-9z" stroke="#141920" stroke-width="1.5"/>
+      <text x="929" y="6" font-size="18" font-weight="bold" text-anchor="end">43.77</text>
+    </g>
+    <g fill="#ffbf69" transform="translate(0 318)">
+      <text x="130" y="6" text-anchor="middle">B</text>
+      <path d="M616.07 0H764.51 M616.07 -6v12 M764.51 -6v12" stroke="#ffbf69" stroke-width="2.5"/>
+      <path d="M616.34 -9l9 9-9 9-9-9z" stroke="#141920" stroke-width="1.5"/>
+      <text x="929" y="6" font-size="18" font-weight="bold" text-anchor="end">41.73</text>
+    </g>
+  </g>
+</svg>

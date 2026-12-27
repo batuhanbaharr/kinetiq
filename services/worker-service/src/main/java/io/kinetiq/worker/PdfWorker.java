@@ -9,6 +9,10 @@ import io.grpc.StatusRuntimeException;
 import io.kinetiq.worker.v1.*;
 import io.kinetiq.worker.v1.CompletePdfJobResponse.Outcome;
 import io.kinetiq.worker.v1.PdfWorkerServiceGrpc.PdfWorkerServiceBlockingStub;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.apache.pdfbox.Loader;
 
 final class PdfWorker {
@@ -22,11 +26,24 @@ final class PdfWorker {
     private final Duration heartbeat;
     private final Duration timeLimit;
 
+    private final Counter attempts, heartbeatFailures, renewals;
+    private final Timer processing;
+
     PdfWorker(PdfWorkerServiceBlockingStub stub) {
         this(stub, PdfWorker::countPages, Duration.ofSeconds(15), Duration.ofMinutes(15));
     }
 
     PdfWorker(PdfWorkerServiceBlockingStub stub, PageCounter counter, Duration heartbeat, Duration timeLimit) {
+        this(stub, counter, heartbeat, timeLimit, new SimpleMeterRegistry());
+    }
+
+    PdfWorker(PdfWorkerServiceBlockingStub stub, PageCounter counter, Duration heartbeat, Duration timeLimit,
+              MeterRegistry registry) {
+        attempts = registry.counter("kinetiq.worker.attempts");
+        heartbeatFailures = registry.counter("kinetiq.worker.heartbeat.failures");
+        renewals = registry.counter("kinetiq.worker.renewals");
+        processing = Timer.builder("kinetiq.worker.processing").publishPercentileHistogram()
+                .minimumExpectedValue(Duration.ofNanos(10_000)).maximumExpectedValue(timeLimit).register(registry);
         this.stub = stub;
         this.counter = counter;
         this.heartbeat = heartbeat;
@@ -44,6 +61,7 @@ final class PdfWorker {
         if (job.getFencingToken() < 1) {
             throw new IllegalStateException("Missing execution token for " + job.getJobId());
         }
+        attempts.increment();
         int pages;
         try {
             pages = process(job);
@@ -92,7 +110,7 @@ final class PdfWorker {
             if (code != Status.Code.UNAVAILABLE && code != Status.Code.DEADLINE_EXCEEDED) {
                 throw uncertain;
             }
-            // One confirmation attempt with exactly the original identity and result.
+            // The first call may have committed. Retry once with the same token and result.
             return stub.withDeadlineAfter(5, TimeUnit.SECONDS).completePdfJob(request).getOutcome();
         }
     }
@@ -115,9 +133,15 @@ final class PdfWorker {
                     return pages;
                 } catch (TimeoutException pending) {
                     remainingNanos(start);
-                    // Only this thread sends RPCs. An uncertain renewal also abandons this execution.
-                    if (!stub.withDeadlineAfter(5, TimeUnit.SECONDS).renewPdfLease(renewal).getRenewed()) {
-                        throw new IllegalStateException("Lost PDF lease for " + job.getJobId());
+                    // The coordinator owns all RPCs and abandons the job if renewal is uncertain.
+                    try {
+                        if (!stub.withDeadlineAfter(5, TimeUnit.SECONDS).renewPdfLease(renewal).getRenewed()) {
+                            throw new IllegalStateException("Lost PDF lease for " + job.getJobId());
+                        }
+                        renewals.increment();
+                    } catch (RuntimeException failure) {
+                        heartbeatFailures.increment();
+                        throw failure;
                     }
                 }
             }
@@ -126,6 +150,7 @@ final class PdfWorker {
             throw failed;
         } finally {
             work.cancel(true);
+            processing.record(System.nanoTime() - start, TimeUnit.NANOSECONDS);
         }
     }
 
@@ -143,7 +168,7 @@ final class PdfWorker {
         }
     }
 
-    private static int countPages(String fixtureId) throws IOException {
+    static int countPages(String fixtureId) throws IOException {
         if (!"sample-pdf".equals(fixtureId)) {
             throw new InvalidPdf("Unknown PDF fixture: " + fixtureId);
         }
