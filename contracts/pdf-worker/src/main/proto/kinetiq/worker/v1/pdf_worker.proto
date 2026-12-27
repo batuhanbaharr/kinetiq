@@ -6,7 +6,7 @@ option java_package = "io.kinetiq.worker.v1";
 option java_multiple_files = true;
 
 service PdfWorkerService {
-  // A lost response can leave the claimed job running. Do not retry blindly.
+  // A claim can succeed even if the response is lost. Retrying may claim another job.
   rpc ClaimPdfJob(ClaimPdfJobRequest) returns (ClaimPdfJobResponse);
   rpc RenewPdfLease(RenewPdfLeaseRequest) returns (RenewPdfLeaseResponse);
   rpc FailPdfJob(FailPdfJobRequest) returns (FailPdfJobResponse);
@@ -24,7 +24,7 @@ message ClaimedPdfJob {
   string tenant_id = 1;
   string job_id = 2;
   string fixture_id = 3;
-  // Positive per-job generation. Echo it unchanged on every report.
+  // Each claim increments this token. Reuse it for renewals and the final report.
   int64 fencing_token = 4;
 }
 
@@ -61,7 +61,7 @@ message CompletePdfJobRequest {
   string tenant_id = 1;
   string job_id = 2;
   int32 page_count = 3;
-  // Required for completion. Zero (including an omitted field) is invalid.
+  // Must be positive. An omitted token defaults to zero.
   int64 fencing_token = 4;
 }
 

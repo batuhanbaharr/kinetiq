@@ -14,6 +14,7 @@ import io.grpc.inprocess.InProcessServerBuilder;
 import io.grpc.stub.StreamObserver;
 import io.kinetiq.worker.v1.*;
 import io.kinetiq.worker.v1.CompletePdfJobResponse.Outcome;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -133,6 +134,18 @@ class PdfWorkerTest extends PdfWorkerServiceGrpc.PdfWorkerServiceImplBase {
         assertEquals(job.getJobId(), report.getJobId());
         assertEquals(job.getFencingToken(), report.getFencingToken());
         assertEquals(2, report.getPageCount());
+    }
+
+    @Test
+    void timesAttemptsButExcludesEmptyPolls() throws Exception {
+        var metrics = new SimpleMeterRegistry();
+        worker = new PdfWorker(PdfWorkerServiceGrpc.newBlockingStub(channel), PdfWorker::countPages,
+                Duration.ofSeconds(15), Duration.ofMinutes(15), metrics);
+        assertTrue(worker.processNext());
+        claim = ClaimPdfJobResponse.getDefaultInstance();
+        assertFalse(worker.processNext());
+        assertEquals(1, metrics.get("kinetiq.worker.attempts").counter().count());
+        assertEquals(1, metrics.get("kinetiq.worker.processing").timer().count());
     }
 
     @Test
