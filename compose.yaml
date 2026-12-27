@@ -114,7 +114,7 @@ services:
     healthcheck: *probe
     stop_grace_period: 45s
 
-  worker-service:
+  worker-service: &worker
     build:
       context: .
       args: { SERVICE: worker-service }
@@ -128,6 +128,15 @@ services:
     healthcheck:
       <<: *probe
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/metrics"]
+
+  held-worker:
+    <<: *worker
+    profiles: [failure]
+    build:
+      context: .
+      args: { SERVICE: worker-service }
+      target: held
+    restart: "no"
 
   prometheus:
     image: prom/prometheus:v3.5.0
@@ -159,6 +168,13 @@ services:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/overview.json:/etc/kinetiq/overview.json:ro
       - grafana-data:/var/lib/grafana
+
+  k6:
+    image: grafana/k6:1.2.3
+    profiles: [load]
+    volumes:
+      - ./lab:/scripts:ro
+    command: ["run", "/scripts/workload.js"]
 
 volumes:
   prometheus-data:

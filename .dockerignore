@@ -7,6 +7,7 @@
 !contracts/*/src/main/**
 !services/*/pom.xml
 !services/*/src/main/**
+!lab/HeldWorker.java
 **/application-local.*
 **/*.pem
 **/*.key

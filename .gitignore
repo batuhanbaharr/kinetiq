@@ -22,3 +22,6 @@ secrets/
 application-local.properties
 application-local.yml
 application-local.yaml
+
+# Python lab helpers
+__pycache__/
