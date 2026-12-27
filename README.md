@@ -1,61 +1,111 @@
 # Kinetiq
 
-Kinetiq processes PDF jobs asynchronously using Java 21 and Spring Boot.
-Clients submit a job over REST, workers count pages with PDFBox, and a separate
-reporting service aggregates completed jobs by tenant. The local stack uses
-a bundled two-page PDF for load tests and failure experiments.
+Kinetiq is a Java 21 and Spring Boot system for asynchronous PDF jobs.
+Clients submit jobs over REST, workers count pages with PDFBox, and a separate
+service builds per-tenant totals from Kafka events. The local demo uses a
+bundled two-page PDF.
+
+**How far can the summary fall behind?** At 20 jobs/s, all 1,800 jobs
+succeeded. The p95 time from submission to observed success was 1.01 s.
+Reporting lagged job completion by **17.89 s on average**. We traced most
+of that delay to the relay that publishes completed jobs to Kafka.
+
+[Quickstart](#quickstart) · [Test report and data](docs/performance.md) ·
+[Architecture](docs/architecture.md) · [Local development](docs/local-dev.md)
 
 ## Architecture
 
 ```mermaid
-flowchart TB
-    client[Client] -->|REST| jobs[Job Service]
-    jobs <-->|gRPC| worker[Worker Service]
-    jobs -->|Single transaction| store[("PostgreSQL · jobs + outbox")]
-    store --> relay[Job Service relay]
-    relay -->|JobSucceeded| kafka[Kafka]
+flowchart LR
+    worker[PDFBox worker] -->|gRPC| jobs[Job Service]
+    client[Client] -->|REST| jobs
+    jobs --> db[(Jobs + outbox)]
+    db -->|Relay| kafka[Kafka]
     kafka --> reporting[Reporting Service]
     client -->|REST| reporting
-    reporting --> reports[("PostgreSQL · successful jobs")]
-
-    jobs & worker & reporting -.->|Metrics| prom[Prometheus]
-    prom --> grafana[Grafana]
+    reporting --> reports[(Successful jobs)]
 ```
 
-The Job Service owns the queue and the result of each job. Workers pull work
-over gRPC. Kafka carries completion events to reporting, so a broker outage
-delays the summary while workers continue to process jobs.
+`GET /api/v1/jobs/{id}` reads the result as soon as the Job Service commits it.
+`GET /api/v1/reports/summary` includes that job only after Reporting consumes
+its `JobSucceeded` event and commits a row in its own database.
 
-## Core capabilities
+| Decision | Why we chose it | Cost or failure mode |
+| --- | --- | --- |
+| REST for clients, [gRPC](contracts/pdf-worker/src/main/proto/kinetiq/worker/v1/pdf_worker.proto) for workers | Clients can poll a URL. Workers share a typed contract for claims, renewals and results without database credentials. | A lost claim response can leave a job waiting for its lease to expire. |
+| [PostgreSQL queue](services/job-service/src/main/java/io/kinetiq/job/infrastructure/persistence/PostgresJobRepository.java) with `SKIP LOCKED` | A unique constraint prevents duplicate submissions per tenant and key. The Job Service skips locked rows and releases locks before PDF processing. | Claim order can differ from submission order. Idle workers wait a second before polling again. |
+| One-minute lease and fencing token | Workers renew every 15 seconds. Each new claim increments the token so a late worker cannot overwrite the new owner's result. | Recovery needs an active poller and must wait for expiry and retry backoff. |
+| Transactional outbox and Kafka | Committing the result and event together lets jobs finish while the broker is offline. Kafka lets Reporting replay retained events. | The relay can fall behind or resend an event after a crash. |
+| [Separate reporting database](services/reporting-service/src/main/java/io/kinetiq/reporting/infrastructure/persistence/PostgresSuccessfulJobs.java) | Reporting can serve reads during a Job Service outage. It commits each row before the Kafka offset and checks IDs on replay. | The summary can be stale. Conflicting events stop the consumer for investigation. |
 
-- **Idempotent submission.** Retrying with the same tenant, key and fixture
-  returns the original job. Changing the fixture returns HTTP 409.
-- **Concurrent claims.** PostgreSQL `FOR UPDATE SKIP LOCKED` lets workers
-  claim different jobs without waiting on the same row.
-- **Crash recovery.** Workers renew a one-minute lease. A new claim increments
-  the fencing token, so a late result from the previous worker is rejected.
-- **Durable publication.** The page count and outbox event commit together.
-  A relay retries publication until Kafka acknowledges the event.
-- **Replay-safe reporting.** The consumer records each success once in its
-  own database before committing the Kafka offset.
-- **Failure tests.** Testcontainers runs PostgreSQL and Kafka for integration
-  tests covering lease expiry, redelivery and recovery after a failed commit.
+## Where the time went
 
-## Observability and performance
+On 25 December 2026, [k6](lab/workload.js) submitted 20 jobs/s for 90 seconds
+to the Job Service. Four workers on one Docker Desktop host completed all
+**1,800 jobs**. The report eventually counted **3,600 pages**. There were
+no HTTP errors or dropped iterations.
 
-Median throughput in 100-job k6 runs rose from **19.96 jobs/s** with one worker
-to **38.42** with two and **41.73** with four. At 20 jobs/s, all 1,800 jobs succeeded.
-The relay fell behind at 16 rows per batch with a one-second pause between batches.
-Prometheus recorded a peak of **473 pending events** before the backlog drained.
+| Measurement | Result | Source |
+| --- | ---: | --- |
+| Submit to HTTP 202 | 4 ms p95 | k6 |
+| Submit to first observed `SUCCEEDED` | 1,012 ms p95 | k6 polling every 100 ms |
+| Waiting for the first worker claim | 500.58 ms mean | Job Service timer |
+| Worker processing | 0.57 ms mean | Worker timers |
+| Completion to committed reporting row | 17.89 s mean | Reporting timer |
 
-[Benchmark setup and results](docs/performance.md)
+![Grafana shows submissions and completions tracking each other near 20 jobs/s while the outbox grows to almost 500 events and drains after arrivals stop.](docs/assets/grafana-sustained.png)
 
-<details>
-<summary>Grafana dashboard · execution, queue depth, outbox and reporting delay</summary>
+**The workers kept up. The relay fell behind.** At 17:14:50 UTC, Grafana
+showed zero queued jobs in the top right panel and 472 events waiting for
+publication in the bottom left.
 
-![Kinetiq dashboard showing worker throughput, pending outbox events and reporting delay](docs/assets/grafana-overview.png)
+The [relay](services/job-service/src/main/java/io/kinetiq/job/infrastructure/kafka/JobSucceededRelay.java)
+sends up to 16 events serially, then waits a full second. Even with Kafka
+available, that schedule cannot sustain 20 events/s.
 
-</details>
+By the time the last job finished, the relay had marked 1,280 of 1,800
+events as published. The remaining **520 events** took another
+[35.78 s to clear](docs/results/publication.csv). The
+[test report](docs/performance.md#how-we-measured-the-backlog) explains why
+the five-second samples peaked at 495.
+
+[Full Grafana dashboard](docs/assets/grafana-overview.png) ·
+[Prometheus samples](docs/results/prometheus.csv) · [k6 results](docs/results/sustained.json)
+
+## Did more workers help?
+
+We ran two series of 100-job batches with 20 virtual users and three trials
+per worker count. Each series had its own warm-up at each size.
+
+![Median jobs per second for one, two and four workers rose from 29.20 to 43.66 to 43.77 in series A and from 19.96 to 38.42 to 41.73 in series B.](docs/assets/worker-scaling.svg)
+
+The second worker raised median throughput by **50%** in series A and **92%**
+in B. Doubling again added **less than 1%** and **8.6%** respectively.
+The [18 trials](docs/results/scaling.csv) lasted only 1.77–5.18 seconds each.
+The one-second wait after an empty poll can skew such short runs. Series B
+also shared the host with a running Maven test suite.
+
+**What we'd test next.** Shorten the relay pause at the same arrival rate and
+compare backlog, reporting delay and database load. For faster job completion,
+measure the cost of more frequent worker polls. Waiting for a claim took far
+longer than processing this small PDF.
+
+## What happened when things failed?
+
+| Experiment | Observed result |
+| --- | --- |
+| Kill a worker after it renewed its lease | A replacement completed the same job on attempt 2 with token 2. Reporting counted one job and two pages. |
+| Stop Kafka and submit ten jobs | All ten finished. Ten events waited in PostgreSQL. The summary still returned 2,762 jobs. |
+| Restart Kafka and replay one event | The summary reached 2,772 jobs and 5,544 pages. Replaying the event left both totals unchanged. |
+
+![Prometheus during the Kafka outage. Pending events fall from 10 to 3 to 1 to 0. The duplicate counter rises from 0 to 1.](docs/assets/prometheus-recovery.png)
+
+In Prometheus, the green line tracks pending events and the blue line counts
+duplicates. The [publication failure counter](docs/results/prometheus.csv)
+helps distinguish the two backlogs. It stayed at 4 throughout the load test
+and rose from 4 to 14 during the outage.
+
+[Reproduce the load, crash and recovery experiments](docs/local-dev.md#load-and-failure-experiments)
 
 ## Quickstart
 
@@ -93,6 +143,7 @@ curl -i http://127.0.0.1:8080/api/v1/jobs \
 
 The API returns `202 Accepted` and a `Location` header. Repeat the request
 with the same key to retrieve the same job, or change the key to queue another.
+Reusing the key with a different supported fixture returns `409 Conflict`.
 
 Use the returned job ID in the first URL below. A successful job has
 `state` set to `SUCCEEDED` and `pageCount` set to `2`. The summary may
@@ -118,8 +169,8 @@ do not require the Compose stack.
 ./mvnw clean verify
 ```
 
-## Documentation
-
-- [Architecture](docs/architecture.md) covers ownership, transactions and failure modes.
-- [Local development](docs/local-dev.md) covers host JVMs, Kafka inspection and lab commands.
-- [Performance](docs/performance.md) compares worker counts and explains reporting lag.
+The [local verification on 27 December 2026](docs/results/tests.csv) passed
+**82 tests** with zero failures, errors or skips. The three
+[end-to-end tests](end-to-end/src/test/java/io/kinetiq/PdfWorkflowIT.java)
+exercise the packaged services through normal execution, a worker crash,
+and broker recovery with duplicate delivery.
