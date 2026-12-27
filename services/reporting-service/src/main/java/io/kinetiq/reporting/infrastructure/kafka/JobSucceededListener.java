@@ -1,10 +1,15 @@
 package io.kinetiq.reporting.infrastructure.kafka;
 
+import java.time.Duration;
+import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
 import io.kinetiq.reporting.projection.JobSuccess;
 import io.kinetiq.reporting.projection.SuccessfulJobs;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.DeserializationFeature;
@@ -29,13 +34,27 @@ class JobSucceededListener {
     ) {}
 
     private final SuccessfulJobs jobs;
+    private final Counter duplicates;
+    private final Timer delay;
 
-    JobSucceededListener(SuccessfulJobs jobs) {
+    JobSucceededListener(SuccessfulJobs jobs, MeterRegistry registry) {
         this.jobs = jobs;
+        this.duplicates = registry.counter("kinetiq.projection.duplicates");
+        this.delay = Timer.builder("kinetiq.projection.delay").publishPercentileHistogram()
+                .maximumExpectedValue(Duration.ofMinutes(5)).register(registry);
     }
 
     void onRecord(ConsumerRecord<String, String> record) {
-        jobs.record(decode(record.key(), record.value()));
+        var success = decode(record.key(), record.value());
+        boolean inserted = jobs.record(success);
+        if (inserted) {
+            var elapsed = Duration.between(success.occurredAt().toInstant(), Instant.now());
+            if (!elapsed.isNegative()) {
+                delay.record(elapsed);
+            }
+        } else {
+            duplicates.increment();
+        }
     }
 
     static JobSuccess decode(String key, String value) {

@@ -6,6 +6,8 @@ import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import jakarta.annotation.PreDestroy;
 import org.apache.kafka.clients.consumer.CloseOptions;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
@@ -33,13 +35,17 @@ class ReportingConsumer implements HealthIndicator {
     static final String TOPIC = "kinetiq.jobs.v1";
     static final String GROUP = "kinetiq-reporting-v1";
 
+    private final Counter processingFailures;
     private int retrySeconds = 1;
     private final JobSucceededListener listener;
     private final String bootstrap;
     private final CountDownLatch stopping = new CountDownLatch(1);
     private final Thread thread = Thread.ofPlatform().name("reporting-consumer").unstarted(this::run);
 
-    ReportingConsumer(JobSucceededListener listener, @Value("${kinetiq.kafka.bootstrap-servers}") String bootstrap) {
+    ReportingConsumer(JobSucceededListener listener, MeterRegistry registry,
+                      @Value("${kinetiq.kafka.bootstrap-servers}") String bootstrap) {
+        processingFailures = registry.counter("kinetiq.consumer.processing.failures");
+        registry.gauge("kinetiq.consumer.alive", this, c -> c.thread.isAlive() ? 1 : 0);
         this.listener = listener;
         this.bootstrap = bootstrap;
     }
@@ -54,7 +60,7 @@ class ReportingConsumer implements HealthIndicator {
             try {
                 consume();
             } catch (KafkaException | DataAccessException | TransactionException failure) {
-                // Discard the advanced poll position. Rejoin from the group's durable offsets.
+                // Polling advanced the local position. Rejoin at the group's committed offsets.
                 LOG.warn("Rejoining {} in {}s ({})", GROUP, retrySeconds, failure.getClass().getSimpleName());
                 try {
                     stopping.await(retrySeconds, TimeUnit.SECONDS);
@@ -92,11 +98,12 @@ class ReportingConsumer implements HealthIndicator {
         var partition = new TopicPartition(record.topic(), record.partition());
         try {
             listener.onRecord(record);
-            // The transactional repository proxy has returned. Commit only this partition.
+            // The projection has committed. Advance only this partition's offset.
             var next = new OffsetAndMetadata(record.offset() + 1);
             consumer.commitSync(Map.of(partition, next), Duration.ofSeconds(5));
             retrySeconds = 1;
         } catch (RuntimeException failure) {
+            processingFailures.increment();
             LOG.error("Processing {} offset {} failed ({})", partition, record.offset(),
                     failure.getClass().getSimpleName());
             throw failure;

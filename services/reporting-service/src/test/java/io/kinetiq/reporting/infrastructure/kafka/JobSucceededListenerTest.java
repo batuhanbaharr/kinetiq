@@ -4,6 +4,9 @@ import java.time.OffsetDateTime;
 import java.util.UUID;
 
 import io.kinetiq.reporting.projection.JobSuccess;
+import io.kinetiq.reporting.projection.SuccessfulJobs;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -41,6 +44,59 @@ class JobSucceededListenerTest {
         reject(VALUE.replace("+01:00", ""));
         assertThrows(IllegalArgumentException.class, () -> JobSucceededListener.decode(null, VALUE));
         assertThrows(IllegalArgumentException.class, () -> JobSucceededListener.decode(UUID.randomUUID().toString(), VALUE));
+    }
+
+    @Test
+    void recordsDelayForNewEventsAndDuplicatesForReplays() {
+        var registry = new SimpleMeterRegistry();
+        var seen = new boolean[1];
+        SuccessfulJobs store = new SuccessfulJobs() {
+            @Override
+            public boolean record(JobSuccess success) {
+                if (!seen[0]) {
+                    seen[0] = true;
+                    return true;
+                }
+                return false;
+            }
+
+            @Override
+            public Summary summarize(UUID tenant) {
+                return new Summary(0, 0);
+            }
+        };
+        var listener = new JobSucceededListener(store, registry);
+        var record = new ConsumerRecord<>("kinetiq.jobs.v1", 0, 0, KEY, VALUE);
+
+        listener.onRecord(record);
+        listener.onRecord(record);
+
+        assertEquals(1, registry.get("kinetiq.projection.delay").timer().count());
+        assertEquals(1, registry.get("kinetiq.projection.duplicates").counter().count());
+    }
+
+    @Test
+    void ignoresNegativeDelayWithoutFailing() {
+        var registry = new SimpleMeterRegistry();
+        SuccessfulJobs store = new SuccessfulJobs() {
+            @Override
+            public boolean record(JobSuccess success) {
+                return true;
+            }
+
+            @Override
+            public Summary summarize(UUID tenant) {
+                return new Summary(0, 0);
+            }
+        };
+        var futureTime = OffsetDateTime.now().plusHours(1).toString();
+        var futurePayload = VALUE.replace("2026-12-24T11:29:25.0477+01:00", futureTime);
+        var listener = new JobSucceededListener(store, registry);
+
+        listener.onRecord(new ConsumerRecord<>("kinetiq.jobs.v1", 0, 0, KEY, futurePayload));
+
+        assertEquals(0, registry.get("kinetiq.projection.delay").timer().count());
+        assertEquals(0, registry.get("kinetiq.projection.duplicates").counter().count());
     }
 
     private static void reject(String value) {

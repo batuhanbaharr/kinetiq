@@ -33,7 +33,7 @@ class ReportingServiceApplicationTest {
     final PostgreSQLContainer db = new PostgreSQLContainer("postgres:16");
     private final UUID tenant = UUID.randomUUID();
     private final UUID other = UUID.randomUUID();
-    private final OffsetDateTime time = OffsetDateTime.parse("2026-12-24T11:00:00.123456+01:00");
+    private final OffsetDateTime time = OffsetDateTime.parse("2020-12-24T11:00:00.123456+01:00");
     private final JobSuccess first = success(tenant, 2);
     private ServletWebServerApplicationContext app;
     private SuccessfulJobs jobs;
@@ -78,12 +78,15 @@ class ReportingServiceApplicationTest {
         try (var pool = Executors.newFixedThreadPool(8)) {
             var attempts = IntStream.range(0, 8).mapToObj(i -> pool.submit(() -> {
                 barrier.await(5, TimeUnit.SECONDS);
-                jobs.record(first);
-                return null;
+                return jobs.record(first);
             })).toList();
+            long inserted = 0;
             for (var attempt : attempts) {
-                attempt.get(10, TimeUnit.SECONDS);
+                if (attempt.get(10, TimeUnit.SECONDS)) {
+                    inserted++;
+                }
             }
+            assertEquals(1, inserted);
         }
         assertSummary(1, 2);
     }
@@ -91,12 +94,12 @@ class ReportingServiceApplicationTest {
     @Test
     void rollbackDoesNotConsumeTheIdentity() throws Exception {
         app.getBean(TransactionTemplate.class).executeWithoutResult(status -> {
-            jobs.record(first);
+            assertTrue(jobs.record(first));
             assertEquals(new SuccessfulJobs.Summary(1, 2), jobs.summarize(tenant));
             status.setRollbackOnly();
         });
         assertSummary(0, 0);
-        jobs.record(first);
+        assertTrue(jobs.record(first));
         assertSummary(1, 2);
     }
 
