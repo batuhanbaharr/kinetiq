@@ -2,6 +2,7 @@ package io.kinetiq.job.submit;
 
 import io.kinetiq.job.domain.Job;
 import io.kinetiq.job.domain.JobRepository;
+import io.kinetiq.job.domain.Submission;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,10 +17,15 @@ class SubmitJobHandler {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public Job handle(SubmitJobCommand command) {
-        Job job = jobs.insertOrGet(command.tenant(), command.key(), command.fixtureId());
-        if (!job.hasFixture(command.fixtureId())) {
+        return submit(command).job();
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public Submission submit(SubmitJobCommand command) {
+        Submission submission = jobs.insertOrGet(command.tenant(), command.key(), command.fixtureId());
+        if (!submission.job().hasFixture(command.fixtureId())) {
             throw new IdempotencyConflict();
         }
-        return job;
+        return submission;
     }
 }

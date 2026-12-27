@@ -5,6 +5,7 @@ import java.util.UUID;
 import io.kinetiq.job.domain.Job;
 import io.kinetiq.job.domain.JobRepository;
 import io.kinetiq.job.domain.JobStatus;
+import io.kinetiq.job.domain.Submission;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -20,7 +21,7 @@ class SubmitJobHandlerTest {
     @Test
     void returnsThePersistedJobForAMatchingSubmission() {
         Job winner = new Job(UUID.randomUUID(), command.tenant(), "sample-pdf", JobStatus.QUEUED, null, null);
-        when(jobs.insertOrGet(command.tenant(), "retry", "sample-pdf")).thenReturn(winner);
+        when(jobs.insertOrGet(command.tenant(), "retry", "sample-pdf")).thenReturn(new Submission(winner, true));
 
         assertThat(handler.handle(command)).isSameAs(winner);
     }
@@ -28,7 +29,7 @@ class SubmitJobHandlerTest {
     @Test
     void rejectsAKeyAlreadyBoundToAnotherFixture() {
         Job winner = new Job(UUID.randomUUID(), command.tenant(), "sample-image", JobStatus.QUEUED, null, null);
-        when(jobs.insertOrGet(command.tenant(), "retry", "sample-pdf")).thenReturn(winner);
+        when(jobs.insertOrGet(command.tenant(), "retry", "sample-pdf")).thenReturn(new Submission(winner, false));
 
         assertThatThrownBy(() -> handler.handle(command)).isInstanceOf(IdempotencyConflict.class);
     }

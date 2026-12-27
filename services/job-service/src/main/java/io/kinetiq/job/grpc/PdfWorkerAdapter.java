@@ -9,7 +9,9 @@ import io.grpc.stub.StreamObserver;
 import io.kinetiq.job.claim.ClaimJobHandler;
 import io.kinetiq.job.complete.CompletePdfJobHandler;
 import io.kinetiq.job.domain.FailureKind;
+import io.kinetiq.job.domain.JobStatus;
 import io.kinetiq.job.fail.FailPdfJobHandler;
+import io.kinetiq.job.metrics.JobMetrics;
 import io.kinetiq.job.renew.RenewPdfLeaseHandler;
 import io.kinetiq.worker.v1.*;
 import io.kinetiq.worker.v1.CompletePdfJobResponse.Outcome;
@@ -28,20 +30,24 @@ class PdfWorkerAdapter extends PdfWorkerServiceGrpc.PdfWorkerServiceImplBase {
     private final CompletePdfJobHandler completions;
     private final RenewPdfLeaseHandler renewals;
     private final FailPdfJobHandler failures;
+    private final JobMetrics metrics;
 
     PdfWorkerAdapter(ClaimJobHandler claims, CompletePdfJobHandler completions,
-                     RenewPdfLeaseHandler renewals, FailPdfJobHandler failures) {
+                     RenewPdfLeaseHandler renewals, FailPdfJobHandler failures, JobMetrics metrics) {
         this.claims = claims;
         this.completions = completions;
         this.renewals = renewals;
         this.failures = failures;
+        this.metrics = metrics;
     }
 
     @Override
     public void claimPdfJob(ClaimPdfJobRequest request, StreamObserver<ClaimPdfJobResponse> observer) {
         respond(observer, () -> {
+            var result = claims.claimPdf();
+            metrics.recordClaim(result);
             var response = ClaimPdfJobResponse.newBuilder();
-            claims.handlePdf().ifPresent(claim -> response.setJob(ClaimedPdfJob.newBuilder()
+            result.claim().ifPresent(claim -> response.setJob(ClaimedPdfJob.newBuilder()
                     .setTenantId(claim.job().tenantId().toString())
                     .setJobId(claim.job().id().toString())
                     .setFixtureId(claim.job().fixtureId())
@@ -68,8 +74,11 @@ class PdfWorkerAdapter extends PdfWorkerServiceGrpc.PdfWorkerServiceImplBase {
                 case PERMANENT -> FailureKind.PERMANENT;
                 default -> throw Status.INVALID_ARGUMENT.withDescription("Expected failure kind").asRuntimeException();
             };
-            boolean accepted = failures.handle(owner.tenant(), owner.id(), owner.token(), kind);
-            return FailPdfJobResponse.newBuilder().setAccepted(accepted).build();
+            var outcome = failures.fail(owner.tenant(), owner.id(), owner.token(), kind);
+            if (outcome.isPresent() && outcome.get() == JobStatus.FAILED) {
+                metrics.failed();
+            }
+            return FailPdfJobResponse.newBuilder().setAccepted(outcome.isPresent()).build();
         });
     }
 
@@ -82,6 +91,7 @@ class PdfWorkerAdapter extends PdfWorkerServiceGrpc.PdfWorkerServiceImplBase {
                 throw Status.INVALID_ARGUMENT.withDescription("Page count must be positive").asRuntimeException();
             }
             var result = completions.handle(owner.tenant(), owner.id(), owner.token(), pages);
+            metrics.completed(result);
             return CompletePdfJobResponse.newBuilder()
                     .setOutcome(switch (result) {
                         case ACCEPTED -> Outcome.ACCEPTED;

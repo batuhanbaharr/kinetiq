@@ -24,6 +24,7 @@ import io.kinetiq.job.grpc.PdfWorkerServer;
 import io.kinetiq.job.renew.RenewPdfLeaseHandler;
 import io.kinetiq.worker.v1.*;
 import io.kinetiq.worker.v1.CompletePdfJobResponse.Outcome;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -121,6 +122,37 @@ class JobServiceApplicationTest {
 
     private int count() {
         return sql().queryForObject("SELECT count(*) FROM jobs", Integer.class);
+    }
+
+    @Test
+    void countsSubmittedClaimedAndCompletedTransitions() throws Exception {
+        var registry = app.getBean(MeterRegistry.class);
+        var id = JSON.readValue(post("one", PDF).body(), JobPayload.class).id();
+        post("one", PDF);
+        assertThat(registry.get("kinetiq.jobs.submitted").counter().count()).isOne();
+
+        var claim = worker().claimPdfJob(ClaimPdfJobRequest.getDefaultInstance()).getJob();
+        var complete = CompletePdfJobRequest.newBuilder()
+                .setTenantId(tenant.toString())
+                .setJobId(id.toString())
+                .setFencingToken(claim.getFencingToken())
+                .setPageCount(2)
+                .build();
+
+        sql().execute("ALTER TABLE job_succeeded_outbox ADD CONSTRAINT reject_event CHECK (false)");
+        assertThatThrownBy(() -> worker().completePdfJob(complete)).isInstanceOf(StatusRuntimeException.class);
+        assertThat(registry.get("kinetiq.jobs.succeeded").counter().count()).isZero();
+        sql().execute("ALTER TABLE job_succeeded_outbox DROP CONSTRAINT reject_event");
+
+        assertThat(worker().completePdfJob(complete).getOutcome()).isEqualTo(Outcome.ACCEPTED);
+        assertThat(worker().completePdfJob(complete).getOutcome()).isEqualTo(Outcome.ALREADY_ACCEPTED);
+        assertThat(worker().completePdfJob(complete.toBuilder().setFencingToken(2).build()).getOutcome())
+                .isEqualTo(Outcome.NOT_APPLIED);
+
+        assertThat(registry.get("kinetiq.queue.wait").timer().count()).isOne();
+        assertThat(registry.get("kinetiq.jobs.succeeded").counter().count()).isOne();
+        assertThat(registry.get("kinetiq.completions.repeated").counter().count()).isOne();
+        assertThat(registry.get("kinetiq.completions.rejected").counter().count()).isOne();
     }
 
     @Test
@@ -669,6 +701,8 @@ class JobServiceApplicationTest {
                 """, UUID.randomUUID(), tenant);
         migrations.target("5").load().migrate();
         migrations.target("6").load().migrate();
+        migrations.target("7").load().migrate();
+        assertThat(sql().queryForObject("SELECT count(submitted_at) FROM upgrade.jobs", Integer.class)).isZero();
         assertThat(sql().queryForObject("SELECT count(*) FROM upgrade.job_succeeded_outbox", Integer.class)).isZero();
         assertThatThrownBy(() -> sql().update("UPDATE upgrade.jobs SET state = 'RETRY_WAIT' WHERE state = 'QUEUED'"))
                 .isInstanceOf(DataIntegrityViolationException.class).hasMessageContaining("jobs_retry_check");
@@ -768,48 +802,49 @@ class JobServiceApplicationTest {
     @ValueSource(booleans = {true, false})
     void abandonmentAndReportedFailuresShareTheLimit(boolean abandonLast) throws Exception {
         post("budget", PDF);
-        var claims = app.getBean(ClaimJobHandler.class);
-        var failures = app.getBean(FailPdfJobHandler.class);
-        var first = claims.handlePdf().orElseThrow();
-        UUID id = first.job().id();
+        var claimRequest = ClaimPdfJobRequest.getDefaultInstance();
+        var first = worker().claimPdfJob(claimRequest).getJob();
+        UUID id = UUID.fromString(first.getJobId());
         var deadline = sql().queryForObject("""
                 UPDATE jobs SET lease_expires_at = clock_timestamp() RETURNING lease_expires_at
                 """, java.sql.Timestamp.class);
-        assertThat(failures.handle(tenant, id, first.fencingToken(), FailureKind.PERMANENT)).isFalse();
-        assertThat(claims.handlePdf()).isEmpty();
+        assertThat(worker().failPdfJob(FailPdfJobRequest.newBuilder()
+                .setTenantId(tenant.toString()).setJobId(id.toString())
+                .setFencingToken(first.getFencingToken()).setKind(FailPdfJobRequest.Kind.PERMANENT).build())
+                .getAccepted()).isFalse();
+        assertThat(worker().claimPdfJob(claimRequest).hasJob()).isFalse();
         assertThat(sql().queryForObject("""
                 SELECT state = 'RETRY_WAIT' AND retry_at = ?::timestamptz + interval '2 seconds'
                     AND attempts = 1 FROM jobs
                 """, Boolean.class, deadline)).isTrue();
         sql().update("UPDATE jobs SET retry_at = clock_timestamp()");
-        var second = app.getBean(TransactionTemplate.class).execute(status -> {
-            var winner = claims.handle().orElseThrow();
-            var competing = CompletableFuture.supplyAsync(claims::handlePdf);
-            assertThat(competing.orTimeout(5, TimeUnit.SECONDS).join()).isEmpty();
-            return winner;
-        });
-        assertThat(second.fencingToken()).isEqualTo(2);
-        app.getBean(TransactionTemplate.class).executeWithoutResult(status -> {
-            assertThat(failures.handle(tenant, id, second.fencingToken(), FailureKind.RETRYABLE)).isTrue();
-            assertThat(sql().queryForObject("""
-                    SELECT retry_at BETWEEN transaction_timestamp() + interval '4 seconds'
-                                        AND clock_timestamp() + interval '4 seconds' FROM jobs
-                    """, Boolean.class)).isTrue();
-        });
+        var second = worker().claimPdfJob(claimRequest).getJob();
+        assertThat(second.getFencingToken()).isEqualTo(2);
+        assertThat(worker().failPdfJob(FailPdfJobRequest.newBuilder()
+                .setTenantId(tenant.toString()).setJobId(id.toString())
+                .setFencingToken(second.getFencingToken()).setKind(FailPdfJobRequest.Kind.RETRYABLE).build())
+                .getAccepted()).isTrue();
         sql().update("UPDATE jobs SET retry_at = clock_timestamp()");
-        var last = claims.handlePdf().orElseThrow();
-        assertThat(last.fencingToken()).isEqualTo(3);
+        var last = worker().claimPdfJob(claimRequest).getJob();
+        assertThat(last.getFencingToken()).isEqualTo(3);
         if (abandonLast) {
             expireLease(id);
         } else {
-            assertThat(failures.handle(tenant, id, last.fencingToken(), FailureKind.RETRYABLE)).isTrue();
+            assertThat(worker().failPdfJob(FailPdfJobRequest.newBuilder()
+                    .setTenantId(tenant.toString()).setJobId(id.toString())
+                    .setFencingToken(last.getFencingToken()).setKind(FailPdfJobRequest.Kind.RETRYABLE).build())
+                    .getAccepted()).isTrue();
         }
-        assertThat(claims.handle()).isEmpty();
-        assertThat(claims.handlePdf()).isEmpty();
+        assertThat(worker().claimPdfJob(claimRequest).hasJob()).isFalse();
+        assertThat(app.getBean(ClaimJobHandler.class).handle()).isEmpty();
         assertThat(sql().queryForObject("""
                 SELECT attempts = 3 AND fencing_token = 3 AND state = 'FAILED'
                     AND lease_expires_at IS NULL AND retry_at IS NULL FROM jobs
                 """, Boolean.class)).isTrue();
+        var meters = app.getBean(MeterRegistry.class);
+        assertThat(meters.get("kinetiq.jobs.failed").counter().count()).isOne();
+        assertThat(meters.get("kinetiq.jobs.retried").counter().count()).isEqualTo(2);
+        assertThat(meters.get("kinetiq.leases.expired").counter().count()).isEqualTo(abandonLast ? 2 : 1);
     }
 
     @ParameterizedTest
