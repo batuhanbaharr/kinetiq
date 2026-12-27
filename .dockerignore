@@ -1,0 +1,15 @@
+**
+!mvnw
+!.mvn/wrapper/maven-wrapper.properties
+!pom.xml
+!end-to-end/pom.xml
+!contracts/*/pom.xml
+!contracts/*/src/main/**
+!services/*/pom.xml
+!services/*/src/main/**
+**/application-local.*
+**/*.pem
+**/*.key
+**/*.jks
+**/*.p12
+**/.env*

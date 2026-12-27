@@ -1,3 +1,18 @@
+x-spring: &spring
+  SPRING_PROFILES_ACTIVE: dev
+  SERVER_ADDRESS: 0.0.0.0
+  MANAGEMENT_SERVER_PORT: 9000
+  MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,prometheus
+  KINETIQ_TENANT_ID: ${KINETIQ_TENANT_ID:-9cfaf222-e08c-443c-b528-868f91c20542}
+  KINETIQ_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+
+x-probe: &probe
+  test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/actuator/health/readiness"]
+  interval: 5s
+  timeout: 4s
+  retries: 5
+  start_period: 30s
+
 services:
   postgres:
     image: postgres:16
@@ -10,7 +25,7 @@ services:
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "kinetiq", "-d", "kinetiq"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "kinetiq", "-d", "kinetiq"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -26,7 +41,7 @@ services:
     volumes:
       - reporting-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "reporting", "-d", "reporting"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "reporting", "-d", "reporting"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -66,6 +81,53 @@ services:
     command: >-
       --bootstrap-server kafka:29092 --create --if-not-exists
       --topic kinetiq.jobs.v1 --partitions 3 --replication-factor 1
+
+  job-service:
+    build:
+      context: .
+      args: { SERVICE: job-service }
+    environment:
+      <<: *spring
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/kinetiq
+      KINETIQ_DB_PASSWORD: ${KINETIQ_DB_PASSWORD}
+      KINETIQ_GRPC_ADDRESS: 0.0.0.0
+      KINETIQ_RELAY_ENABLED: "true"
+    ports:
+      - "127.0.0.1:${KINETIQ_HTTP_PORT:-8080}:8080"
+    depends_on:
+      postgres: { condition: service_healthy }
+    healthcheck: *probe
+    stop_grace_period: 45s
+
+  reporting-service:
+    build:
+      context: .
+      args: { SERVICE: reporting-service }
+    environment:
+      <<: *spring
+      SPRING_DATASOURCE_URL: jdbc:postgresql://reporting-postgres:5432/reporting
+      KINETIQ_REPORTING_DB_PASSWORD: ${KINETIQ_REPORTING_DB_PASSWORD:-${KINETIQ_DB_PASSWORD}}
+    ports:
+      - "127.0.0.1:${KINETIQ_REPORTING_HTTP_PORT:-8081}:8081"
+    depends_on:
+      reporting-postgres: { condition: service_healthy }
+    healthcheck: *probe
+    stop_grace_period: 45s
+
+  worker-service:
+    build:
+      context: .
+      args: { SERVICE: worker-service }
+    environment:
+      KINETIQ_GRPC_HOST: job-service
+      KINETIQ_METRICS_PORT: 9000
+    depends_on:
+      job-service: { condition: service_healthy }
+    restart: on-failure
+    stop_grace_period: 20s
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:9000/metrics"]
 
 volumes:
   postgres-data:
