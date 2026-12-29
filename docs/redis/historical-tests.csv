@@ -1,0 +1,3 @@
+suite,tests,failures,errors,skipped,seconds
+io.kinetiq.job.infrastructure.redis.BucketSettingsTest,3,0,0,0,0.104
+io.kinetiq.job.infrastructure.redis.RedisSubmissionLimitTest,22,0,0,0,9.946
