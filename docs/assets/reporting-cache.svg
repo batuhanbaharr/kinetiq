@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="386" viewBox="0 0 960 386" role="img" aria-labelledby="title description">
+  <title id="title">Reporting summary latency and SQL aggregate attempts</title>
+  <desc id="description">At about 100 GETs per second the warm cache served 600 hits with zero aggregate attempts. Without caching every one of 601 requests ran the aggregate. Expired reads shared work, and PostgreSQL handled the outage.</desc>
+  <rect width="960" height="386" rx="10" fill="#141920"/>
+  <g font-family="Arial, Helvetica, sans-serif" fill="#ecf1f8" font-size="16">
+    <text x="26" y="34" font-size="21" fill="#ecf1f8" font-weight="bold">Summary GET latency · ms</text>
+    <text x="626" y="34" font-size="21" fill="#ecf1f8" font-weight="bold">SQL aggregate attempts</text>
+    <path d="M24 52L936 52" stroke="#3b4755"/>
+    <rect x="26" y="68" width="14" height="14" rx="2" fill="#ffbf69"/>
+    <text x="49" y="81" font-size="16" fill="#bccadb">Cache disabled</text>
+    <rect x="208" y="68" width="14" height="14" rx="2" fill="#60daca"/>
+    <text x="231" y="81" font-size="16" fill="#bccadb">Warm Redis</text>
+    <path d="M592 68L592 278" stroke="#3b4755"/>
+    <path d="M86 100L86 260" stroke="#3b4755"/>
+    <text x="86" y="282" font-size="16" fill="#bccadb" text-anchor="middle">0</text>
+    <path d="M194 100L194 260" stroke="#3b4755"/>
+    <text x="194" y="282" font-size="16" fill="#bccadb" text-anchor="middle">1</text>
+    <path d="M302 100L302 260" stroke="#3b4755"/>
+    <text x="302" y="282" font-size="16" fill="#bccadb" text-anchor="middle">2</text>
+    <path d="M410 100L410 260" stroke="#3b4755"/>
+    <text x="410" y="282" font-size="16" fill="#bccadb" text-anchor="middle">3</text>
+    <path d="M518 100L518 260" stroke="#3b4755"/>
+    <text x="518" y="282" font-size="16" fill="#bccadb" text-anchor="middle">4</text>
+    <text x="26" y="130" font-size="17" fill="#ecf1f8">p50</text>
+    <rect x="86" y="104" width="202.19" height="16" rx="2" fill="#ffbf69"/>
+    <text x="298.2" y="118" font-size="16" fill="#ffbf69" font-weight="bold">1.87</text>
+    <rect x="86" y="126" width="86.112" height="16" rx="2" fill="#60daca"/>
+    <text x="182.1" y="140" font-size="16" fill="#60daca" font-weight="bold">0.80</text>
+    <text x="26" y="186" font-size="17" fill="#ecf1f8">p95</text>
+    <rect x="86" y="160" width="318.083" height="16" rx="2" fill="#ffbf69"/>
+    <text x="414.1" y="174" font-size="16" fill="#ffbf69" font-weight="bold">2.95</text>
+    <rect x="86" y="182" width="209.826" height="16" rx="2" fill="#60daca"/>
+    <text x="305.8" y="196" font-size="16" fill="#60daca" font-weight="bold">1.94</text>
+    <text x="26" y="242" font-size="17" fill="#ecf1f8">p99</text>
+    <rect x="86" y="216" width="404.978" height="16" rx="2" fill="#ffbf69"/>
+    <text x="501.0" y="230" font-size="16" fill="#ffbf69" font-weight="bold">3.75</text>
+    <rect x="86" y="238" width="273.459" height="16" rx="2" fill="#60daca"/>
+    <text x="369.5" y="252" font-size="16" fill="#60daca" font-weight="bold">2.53</text>
+    <text x="626" y="120" font-size="18" fill="#ecf1f8">Disabled</text>
+    <text x="932" y="120" font-size="18" fill="#ffbf69" font-weight="bold" text-anchor="end">601 / 601 GETs</text>
+    <rect x="626" y="134" width="306" height="20" rx="2" fill="#303e4d"/>
+    <rect x="626" y="134" width="306" height="20" rx="2" fill="#ffbf69"/>
+    <text x="626" y="210" font-size="18" fill="#ecf1f8">Warm</text>
+    <text x="932" y="210" font-size="18" fill="#60daca" font-weight="bold" text-anchor="end">0 / 600 GETs</text>
+    <rect x="626" y="224" width="306" height="20" rx="2" fill="#303e4d"/>
+    <path d="M24 302L936 302" stroke="#3b4755"/>
+    <text x="26" y="333" font-size="17" fill="#bccadb">After expiry</text>
+    <text x="26" y="362" font-size="17" fill="#ecf1f8" font-weight="bold">1 SQL query · 31 joined readers</text>
+    <text x="365" y="333" font-size="17" fill="#bccadb">Redis offline</text>
+    <text x="365" y="362" font-size="17" fill="#ecf1f8" font-weight="bold">600 reads via PostgreSQL</text>
+    <text x="678" y="333" font-size="17" fill="#bccadb">After refill</text>
+    <text x="678" y="362" font-size="17" fill="#ecf1f8" font-weight="bold">601 hits · 0 aggregates</text>
+  </g>
+</svg>
