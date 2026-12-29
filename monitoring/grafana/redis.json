@@ -1,0 +1,158 @@
+{
+  "uid": "kinetiq-redis",
+  "title": "Kinetiq - Redis",
+  "schemaVersion": 40,
+  "version": 3,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Summary lookups and coalesced requests / s",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "kinetiq"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (result) (rate(kinetiq_summary_lookups_total[1m]))",
+          "legendFormat": "{{result}}"
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(kinetiq_summary_coalesced_total[1m]))",
+          "legendFormat": "joined"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Hit fraction of cache reads",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "kinetiq"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum(rate(kinetiq_summary_lookups_total{result=\"hit\"}[1m])) or vector(0)) / sum(rate(kinetiq_summary_lookups_total[1m]))",
+          "legendFormat": "hits / all reads"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Reporting SQL queries / s",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "kinetiq"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(kinetiq_summary_queries_total[1m]))",
+          "legendFormat": "aggregate attempts"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Redis client p95 including errors",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "kinetiq"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, operation) (rate(kinetiq_redis_operation_seconds_bucket[1m])))",
+          "legendFormat": "{{operation}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Redis errors / s",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "kinetiq"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (operation) (rate(kinetiq_redis_errors_total[1m]))",
+          "legendFormat": "{{operation}}"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="334" viewBox="0 0 960 334" role="img" aria-labelledby="title description">
+  <title id="title">Historical submission experiment · share of HTTP responses</title>
+  <desc id="description">Both 40-request bursts admitted 10 requests, even when two JVMs shared one bucket. The outage used local pacing. Each row represents 100% of that phase.</desc>
+  <rect width="960" height="334" rx="10" fill="#141920"/>
+  <g font-family="Arial, Helvetica, sans-serif" fill="#ecf1f8" font-size="16">
+    <text x="26" y="35" font-size="21" fill="#ecf1f8" font-weight="bold">Historical experiment  /  Share of requests</text>
+    <rect x="550" y="21" width="14" height="14" rx="2" fill="#60daca"/>
+    <text x="573" y="34" font-size="16" fill="#bccadb">202 accepted</text>
+    <rect x="745" y="21" width="14" height="14" rx="2" fill="#ffbf69"/>
+    <text x="768" y="34" font-size="16" fill="#bccadb">429 rejected</text>
+    <path d="M24 52L936 52" stroke="#3b4755"/>
+    <text x="26" y="81" font-size="16" fill="#bccadb">Scenario</text>
+    <text x="932" y="81" font-size="16" fill="#bccadb" text-anchor="end">Requests</text>
+    <text x="240" y="81" font-size="16" fill="#bccadb" text-anchor="middle">0%</text>
+    <path d="M240 94L240 311" stroke="#3b4755"/>
+    <text x="385" y="81" font-size="16" fill="#bccadb" text-anchor="middle">25%</text>
+    <path d="M385 94L385 311" stroke="#3b4755"/>
+    <text x="530" y="81" font-size="16" fill="#bccadb" text-anchor="middle">50%</text>
+    <path d="M530 94L530 311" stroke="#3b4755"/>
+    <text x="675" y="81" font-size="16" fill="#bccadb" text-anchor="middle">75%</text>
+    <path d="M675 94L675 311" stroke="#3b4755"/>
+    <text x="820" y="81" font-size="16" fill="#bccadb" text-anchor="middle">100%</text>
+    <path d="M820 94L820 311" stroke="#3b4755"/>
+    <text x="26" y="123" font-size="17" fill="#ecf1f8">Burst · 1 JVM</text>
+    <rect x="240" y="103" width="580" height="27" rx="3" fill="#ffbf69"/>
+    <rect x="240" y="103" width="145" height="27" rx="3" fill="#60daca"/>
+    <text x="312.5" y="123" font-size="17" fill="#141920" font-weight="bold" text-anchor="middle">10</text>
+    <text x="602.5" y="123" font-size="17" fill="#141920" font-weight="bold" text-anchor="middle">30</text>
+    <text x="932" y="123" font-size="17" fill="#ecf1f8" text-anchor="end">40</text>
+    <text x="26" y="168" font-size="17" fill="#ecf1f8">Burst · 2 JVMs</text>
+    <rect x="240" y="148" width="580" height="27" rx="3" fill="#ffbf69"/>
+    <rect x="240" y="148" width="145" height="27" rx="3" fill="#60daca"/>
+    <text x="312.5" y="168" font-size="17" fill="#141920" font-weight="bold" text-anchor="middle">10</text>
+    <text x="602.5" y="168" font-size="17" fill="#141920" font-weight="bold" text-anchor="middle">30</text>
+    <text x="932" y="168" font-size="17" fill="#ecf1f8" text-anchor="end">40</text>
+    <text x="26" y="213" font-size="17" fill="#ecf1f8">Sustained</text>
+    <rect x="240" y="193" width="580" height="27" rx="3" fill="#ffbf69"/>
+    <rect x="240" y="193" width="75.4" height="27" rx="3" fill="#60daca"/>
+    <text x="277.7" y="213" font-size="17" fill="#141920" font-weight="bold" text-anchor="middle">39</text>
+    <text x="567.7" y="213" font-size="17" fill="#141920" font-weight="bold" text-anchor="middle">261</text>
+    <text x="932" y="213" font-size="17" fill="#ecf1f8" text-anchor="end">300</text>
+    <text x="26" y="258" font-size="17" fill="#ecf1f8">Outage · local</text>
+    <rect x="240" y="238" width="580" height="27" rx="3" fill="#ffbf69"/>
+    <rect x="240" y="238" width="57.0492" height="27" rx="3" fill="#60daca"/>
+    <text x="268.5" y="258" font-size="17" fill="#141920" font-weight="bold" text-anchor="middle">6</text>
+    <text x="558.5" y="258" font-size="17" fill="#141920" font-weight="bold" text-anchor="middle">55</text>
+    <text x="932" y="258" font-size="17" fill="#ecf1f8" text-anchor="end">61</text>
+    <text x="26" y="303" font-size="17" fill="#ecf1f8">Recovery · Redis</text>
+    <rect x="240" y="283" width="580" height="27" rx="3" fill="#ffbf69"/>
+    <rect x="240" y="283" width="232" height="27" rx="3" fill="#60daca"/>
+    <text x="356.0" y="303" font-size="17" fill="#141920" font-weight="bold" text-anchor="middle">24</text>
+    <text x="646.0" y="303" font-size="17" fill="#141920" font-weight="bold" text-anchor="middle">36</text>
+    <text x="932" y="303" font-size="17" fill="#ecf1f8" text-anchor="end">60</text>
+  </g>
+</svg>

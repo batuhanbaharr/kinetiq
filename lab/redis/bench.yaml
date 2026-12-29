@@ -1,0 +1,65 @@
+x-postgres: &postgres
+  image: postgres:16
+  environment:
+    POSTGRES_PASSWORD: ${BENCH_PASSWORD:?Run bench.py}
+  healthcheck:
+    test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+    interval: 1s
+    retries: 20
+
+x-env: &env
+  SPRING_PROFILES_ACTIVE: dev
+  SERVER_ADDRESS: 0.0.0.0
+  SERVER_PORT: 8080
+  SPRING_DATASOURCE_USERNAME: postgres
+  SPRING_DATASOURCE_PASSWORD: ${BENCH_PASSWORD}
+  SPRING_DATA_REDIS_HOST: redis
+  MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,prometheus
+  KINETIQ_TENANT_ID: ${BENCH_TENANT:?Run bench.py}
+  KINETIQ_CONSUMER_ENABLED: "false"
+
+x-app: &app
+  image: eclipse-temurin:21-jre-jammy
+  command: ["java", "-Xmx256m", "-jar", "/app.jar"]
+  user: "10001:10001"
+  healthcheck:
+    test: ["CMD", "curl", "-fsS", "http://localhost:8080/actuator/health/readiness"]
+    interval: 2s
+    retries: 30
+
+x-report-env: &report-env
+  <<: *env
+  SPRING_DATASOURCE_URL: jdbc:postgresql://reports/postgres
+  KINETIQ_CACHE_TTL: 20s
+  KINETIQ_CACHE_JITTER: 0ms
+
+x-report: &report
+  <<: *app
+  depends_on:
+    reports: { condition: service_healthy }
+  volumes:
+    - ../../services/reporting-service/target/reporting-service-0.1.0-SNAPSHOT.jar:/app.jar:ro
+
+services:
+  reports: *postgres
+  plain:
+    <<: *report
+    environment: *report-env
+  cached:
+    <<: *report
+    environment:
+      <<: *report-env
+      KINETIQ_CACHE_ENABLED: "true"
+  redis:
+    image: redis:8.2.13-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 1s
+  k6:
+    image: grafana/k6:1.2.3
+    volumes:
+      - ./traffic.js:/traffic.js:ro
+networks:
+  default:
+    internal: true

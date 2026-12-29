@@ -4,6 +4,8 @@ import java.util.UUID;
 
 import io.kinetiq.reporting.projection.JobSuccess;
 import io.kinetiq.reporting.projection.SuccessfulJobs;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Isolation;
@@ -12,8 +14,10 @@ import org.springframework.transaction.annotation.Transactional;
 @Repository
 class PostgresSuccessfulJobs implements SuccessfulJobs {
     private final JdbcClient jdbc;
+    private final Counter queries;
 
-    PostgresSuccessfulJobs(JdbcClient jdbc) {
+    PostgresSuccessfulJobs(JdbcClient jdbc, MeterRegistry meters) {
+        queries = meters.counter("kinetiq.summary.queries");
         this.jdbc = jdbc;
     }
 
@@ -45,6 +49,7 @@ class PostgresSuccessfulJobs implements SuccessfulJobs {
 
     @Override
     public Summary summarize(UUID tenant) {
+        queries.increment();
         return jdbc.sql("""
                 SELECT count(*) AS completed_jobs, coalesce(sum(page_count), 0) AS total_pages
                 FROM successful_jobs WHERE tenant_id = ?

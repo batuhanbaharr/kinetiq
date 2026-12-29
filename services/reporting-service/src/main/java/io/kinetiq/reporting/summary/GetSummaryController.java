@@ -11,16 +11,16 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @Profile("dev")
 class GetSummaryController {
-    private final SuccessfulJobs jobs;
+    private final SummaryQuery query;
     private final UUID tenant;
 
-    GetSummaryController(SuccessfulJobs jobs, @Value("${kinetiq.tenant-id}") UUID tenant) {
-        this.jobs = jobs;
+    GetSummaryController(SummaryQuery query, @Value("${kinetiq.tenant-id}") UUID tenant) {
+        this.query = query;
         this.tenant = tenant;
     }
 
     @GetMapping("/api/v1/reports/summary")
     SuccessfulJobs.Summary summary() {
-        return jobs.summarize(tenant);
+        return query.summarize(tenant);
     }
 }

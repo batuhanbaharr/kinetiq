@@ -1,0 +1,27 @@
+{
+  "source": "Observations from the 25 December 2026 lab verification log, transcribed alongside the five-second prometheus.csv samples.",
+  "workerCrash": {
+    "firstLeaseExpiryUtc": "17:16:40.651326",
+    "renewedLeaseExpiryUtc": "17:16:55.677859",
+    "action": "SIGKILL after renewal",
+    "originalToken": 1,
+    "reclaimedToken": 2,
+    "attempts": 2,
+    "additionalJobs": 1,
+    "additionalPages": 2
+  },
+  "firstKafkaOutage": {
+    "completedWhileOffline": 10,
+    "pendingWhileOffline": 10,
+    "summaryWhileOffline": { "completedJobs": 2762, "totalPages": 5524 },
+    "summaryAfterRecovery": { "completedJobs": 2772, "totalPages": 5544 },
+    "summaryAfterReplay": { "completedJobs": 2772, "totalPages": 5544 },
+    "committedOffsetsAfterReplay": [942, 887, 944]
+  },
+  "secondReplay": {
+    "partition": 1,
+    "offsetBefore": 1247,
+    "offsetAfter": 1248,
+    "unchangedSummary": { "completedJobs": 3846, "totalPages": 7692 }
+  }
+}

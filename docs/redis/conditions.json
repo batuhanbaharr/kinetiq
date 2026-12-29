@@ -1,0 +1,58 @@
+{
+  "source": "Experiment settings transcribed from the Redis lab and measurement notes before removing submission limits.",
+  "environment": {
+    "host": "Single Docker Desktop host, 7.7 GiB Docker memory, unrelated worker restarting",
+    "k6": "1.2.3",
+    "tenants": 1,
+    "latency": "k6 http_req_duration in ms across all HTTP responses",
+    "workersInTrial": 0,
+    "relayEnabled": false,
+    "requestKeys": "Unique idempotency key for each POST"
+  },
+  "benchmark.jsonl": {
+    "date": "2026-12-27",
+    "order": "One fixed-order trial including warm-ups. Separate JVMs for plain and cached reads.",
+    "summary": {
+      "seed": "20000 successful_jobs rows of two pages each, inserted directly with Kafka consumption disabled",
+      "ttlSeconds": 20,
+      "jitterMs": 0,
+      "warmupSecondsPerMode": 2,
+      "pacedReads": "100 GET/s for 6 s per measured phase, 32 preallocated virtual users",
+      "absent": "First GET before Redis startup",
+      "cold": "Single GET after key deletion",
+      "expiry": "32 concurrent readers after forced expiration",
+      "outage": "Redis stopped",
+      "recovery": "After Redis restart and a confirmed cache fill",
+      "freshness": "Remaining TTL set to 2 s. Time from return of one more SQL insert to observing 20001 jobs and 40002 pages by polling."
+    },
+    "historicalSubmissions": {
+      "implementation": "Initial Lua bucket, before integer refill changes and the WATCH comparison",
+      "capacity": 10,
+      "tokensPerSecond": 5,
+      "tokensPerRequest": 1,
+      "prime-jobs": "10 POST/s for 2 s across two JVMs",
+      "reset": "Fresh tenant bucket before burst, sustained and shared",
+      "burst": "40 concurrent POSTs to one JVM",
+      "sustained": "50 POST/s for 6 s to one JVM",
+      "shared": "40 concurrent POSTs alternating between two JVMs sharing one bucket",
+      "emergency": "20 POST/s for 3 s to one JVM with Redis stopped, local pacing only",
+      "resumed": "20 POST/s for 3 s to one JVM after Redis restart, Redis decisions only",
+      "rejected": "HTTP 429 with Retry-After of at least one second"
+    }
+  },
+  "limit-comparison.jsonl": {
+    "date": "2026-12-28",
+    "order": "Lua then WATCH, fresh JVM per mode, Redis 8.2.13 and PostgreSQL 16",
+    "capacity": 10,
+    "tokensPerSecond": 100,
+    "tokensPerRequest": 1,
+    "idleSeconds": 300,
+    "localPermits": 0,
+    "maxWatchRetries": 8,
+    "reset": "Tenant bucket reset before every phase",
+    "warmup": "4 virtual users for 5 s",
+    "paced": "400 POST/s for 20 s, 32 preallocated virtual users",
+    "concurrent": "8 virtual users for 20 s without pauses",
+    "counters": "k6 responses reconciled with Prometheus decision deltas via Grafana"
+  }
+}

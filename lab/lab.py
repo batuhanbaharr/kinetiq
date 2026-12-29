@@ -64,6 +64,7 @@ def session():
         "KINETIQ_GRAFANA_PORT": str(GRAFANA_PORT),
         "KINETIQ_PROMETHEUS_PORT": str(PROMETHEUS_PORT),
         "COMPOSE_PROFILES": "monitoring",
+        "KINETIQ_CACHE_ENABLED": "false",
     }
     return LabSession(tenant, project, env)
 

@@ -13,7 +13,29 @@ x-probe: &probe
   retries: 5
   start_period: 30s
 
+x-redis: &redis
+  SPRING_DATA_REDIS_HOST: redis
+  SPRING_DATA_REDIS_PORT: "6379"
+  SPRING_DATA_REDIS_CONNECT_TIMEOUT: ${KINETIQ_REDIS_CONNECT_TIMEOUT:-200ms}
+  SPRING_DATA_REDIS_TIMEOUT: ${KINETIQ_REDIS_TIMEOUT:-150ms}
+
 services:
+  redis:
+    image: redis:8.2.13-alpine
+    profiles: [redis]
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory",
+              "64mb", "--maxmemory-policy", "noeviction"]
+    mem_limit: 128m
+    tmpfs:
+      - /data
+    ports:
+      - "127.0.0.1:${KINETIQ_REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -qx PONG"]
+      interval: 5s
+      timeout: 2s
+      retries: 5
+
   postgres:
     image: postgres:16
     environment:
@@ -104,7 +126,10 @@ services:
       context: .
       args: { SERVICE: reporting-service }
     environment:
-      <<: *spring
+      <<: [*spring, *redis]
+      KINETIQ_CACHE_ENABLED: "${KINETIQ_CACHE_ENABLED:-false}"
+      KINETIQ_CACHE_TTL: "${KINETIQ_CACHE_TTL:-3s}"
+      KINETIQ_CACHE_JITTER: "${KINETIQ_CACHE_JITTER:-500ms}"
       SPRING_DATASOURCE_URL: jdbc:postgresql://reporting-postgres:5432/reporting
       KINETIQ_REPORTING_DB_PASSWORD: ${KINETIQ_REPORTING_DB_PASSWORD:-${KINETIQ_DB_PASSWORD}}
     ports:
@@ -167,6 +192,7 @@ services:
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/overview.json:/etc/kinetiq/overview.json:ro
+      - ./monitoring/grafana/redis.json:/etc/kinetiq/redis.json:ro
       - grafana-data:/var/lib/grafana
 
   k6:
