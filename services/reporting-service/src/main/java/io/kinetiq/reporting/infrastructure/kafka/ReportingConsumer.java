@@ -36,6 +36,7 @@ class ReportingConsumer implements HealthIndicator {
     static final String GROUP = "kinetiq-reporting-v1";
 
     private final Counter processingFailures;
+    private volatile double lag = Double.NaN;
     private int retrySeconds = 1;
     private final JobSucceededListener listener;
     private final String bootstrap;
@@ -46,6 +47,7 @@ class ReportingConsumer implements HealthIndicator {
                       @Value("${kinetiq.kafka.bootstrap-servers}") String bootstrap) {
         processingFailures = registry.counter("kinetiq.consumer.processing.failures");
         registry.gauge("kinetiq.consumer.alive", this, c -> c.thread.isAlive() ? 1 : 0);
+        registry.gauge("kinetiq.consumer.lag", this, c -> c.lag);
         this.listener = listener;
         this.bootstrap = bootstrap;
     }
@@ -60,7 +62,6 @@ class ReportingConsumer implements HealthIndicator {
             try {
                 consume();
             } catch (KafkaException | DataAccessException | TransactionException failure) {
-                // Polling advanced the local position. Rejoin at the group's committed offsets.
                 LOG.warn("Rejoining {} in {}s ({})", GROUP, retrySeconds, failure.getClass().getSimpleName());
                 try {
                     stopping.await(retrySeconds, TimeUnit.SECONDS);
@@ -88,17 +89,31 @@ class ReportingConsumer implements HealthIndicator {
                 for (var record : consumer.poll(Duration.ofMillis(500))) {
                     process(consumer, record);
                 }
+                lag = assignedLag(consumer);
             }
         } finally {
+            lag = Double.NaN;
             consumer.close(CloseOptions.timeout(Duration.ofSeconds(3)));
         }
+    }
+
+    private static double assignedLag(KafkaConsumer<String, String> consumer) {
+        var partitions = consumer.assignment();
+        double total = 0;
+        for (var partition : partitions) {
+            var remaining = consumer.currentLag(partition);
+            if (remaining.isEmpty()) {
+                return Double.NaN;
+            }
+            total += remaining.getAsLong();
+        }
+        return partitions.isEmpty() ? Double.NaN : total;
     }
 
     private void process(KafkaConsumer<String, String> consumer, ConsumerRecord<String, String> record) {
         var partition = new TopicPartition(record.topic(), record.partition());
         try {
             listener.onRecord(record);
-            // The projection has committed. Advance only this partition's offset.
             var next = new OffsetAndMetadata(record.offset() + 1);
             consumer.commitSync(Map.of(partition, next), Duration.ofSeconds(5));
             retrySeconds = 1;
