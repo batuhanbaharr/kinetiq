@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="425" viewBox="0 0 960 425" role="img" aria-labelledby="t d">
+<title id="t">From submission to publication</title><desc id="d">Median of three 1,800-job trials per configuration · 20 jobs/s for 90 s · four workers</desc>
+<g font-family="Arial, Helvetica, sans-serif">
+<rect x="0.00" y="0.00" width="960.00" height="425" rx="10" fill="#141920"/>
+<text x="30.00" y="40.00" text-anchor="start" fill="#ebf3fc" font-size="23" font-weight="700">From submission to publication</text>
+<text x="30.00" y="68.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Median of three 1,800-job trials per configuration · 20 jobs/s for 90 s · four workers</text>
+<text x="30.00" y="115.00" text-anchor="start" fill="#ebf3fc" font-size="17" font-weight="700">Published events/s including drain</text>
+<text x="30.00" y="147.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Original</text>
+<rect x="125.00" y="133.00" width="168.09" height="16" rx="3" fill="#ffbd72"/>
+<text x="302.09" y="147.00" text-anchor="start" fill="#ffbd72" font-size="15" font-weight="700">14.24</text>
+<text x="30.00" y="183.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Relay</text>
+<rect x="125.00" y="169.00" width="234.43" height="16" rx="3" fill="#8dc0ff"/>
+<text x="368.43" y="183.00" text-anchor="start" fill="#8dc0ff" font-size="15" font-weight="700">19.86</text>
+<text x="30.00" y="219.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Final</text>
+<rect x="125.00" y="205.00" width="236.00" height="16" rx="3" fill="#62dfcb"/>
+<text x="370.00" y="219.00" text-anchor="start" fill="#62dfcb" font-size="15" font-weight="700">20</text>
+<text x="496.00" y="115.00" text-anchor="start" fill="#ebf3fc" font-size="17" font-weight="700">Completion to publication p95 · ms</text>
+<text x="496.00" y="147.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Original</text>
+<rect x="591.00" y="133.00" width="236.00" height="16" rx="3" fill="#ffbd72"/>
+<text x="836.00" y="147.00" text-anchor="start" fill="#ffbd72" font-size="15" font-weight="700">34392</text>
+<text x="496.00" y="183.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Relay</text>
+<rect x="591.00" y="169.00" width="4.70" height="16" rx="3" fill="#8dc0ff"/>
+<text x="604.70" y="183.00" text-anchor="start" fill="#8dc0ff" font-size="15" font-weight="700">685</text>
+<text x="496.00" y="219.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Final</text>
+<rect x="591.00" y="205.00" width="0.45" height="16" rx="3" fill="#62dfcb"/>
+<text x="600.45" y="219.00" text-anchor="start" fill="#62dfcb" font-size="15" font-weight="700">66</text>
+<text x="30.00" y="270.00" text-anchor="start" fill="#ebf3fc" font-size="17" font-weight="700">Job Service CPU · % of available CPU</text>
+<text x="30.00" y="302.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Original</text>
+<rect x="125.00" y="288.00" width="236.00" height="16" rx="3" fill="#ffbd72"/>
+<text x="370.00" y="302.00" text-anchor="start" fill="#ffbd72" font-size="15" font-weight="700">0.56</text>
+<text x="30.00" y="338.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Relay</text>
+<rect x="125.00" y="324.00" width="227.10" height="16" rx="3" fill="#8dc0ff"/>
+<text x="361.10" y="338.00" text-anchor="start" fill="#8dc0ff" font-size="15" font-weight="700">0.54</text>
+<text x="30.00" y="374.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Final</text>
+<rect x="125.00" y="360.00" width="195.75" height="16" rx="3" fill="#62dfcb"/>
+<text x="329.75" y="374.00" text-anchor="start" fill="#62dfcb" font-size="15" font-weight="700">0.46</text>
+<text x="496.00" y="270.00" text-anchor="start" fill="#ebf3fc" font-size="17" font-weight="700">Job Service used heap · MiB</text>
+<text x="496.00" y="302.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Original</text>
+<rect x="591.00" y="288.00" width="236.00" height="16" rx="3" fill="#ffbd72"/>
+<text x="836.00" y="302.00" text-anchor="start" fill="#ffbd72" font-size="15" font-weight="700">56.21</text>
+<text x="496.00" y="338.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Relay</text>
+<rect x="591.00" y="324.00" width="233.65" height="16" rx="3" fill="#8dc0ff"/>
+<text x="833.65" y="338.00" text-anchor="start" fill="#8dc0ff" font-size="15" font-weight="700">55.65</text>
+<text x="496.00" y="374.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Final</text>
+<rect x="591.00" y="360.00" width="192.64" height="16" rx="3" fill="#62dfcb"/>
+<text x="792.64" y="374.00" text-anchor="start" fill="#62dfcb" font-size="15" font-weight="700">45.88</text>
+<text x="30.00" y="400.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">CPU and heap are sampled means during execution. Neither measures peak demand or total stack cost.</text>
+</g></svg>

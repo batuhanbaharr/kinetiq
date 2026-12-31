@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="388" viewBox="0 0 960 388" role="img" aria-labelledby="t d">
+<title id="t">Recovery after process and broker loss</title><desc id="d">Separate drills · lease and completion from SQL · broker backlog from five-second Prometheus samples</desc>
+<g font-family="Arial, Helvetica, sans-serif">
+<rect x="0.00" y="0.00" width="960.00" height="388" rx="10" fill="#141920"/>
+<text x="30.00" y="40.00" text-anchor="start" fill="#ebf3fc" font-size="23" font-weight="700">Recovery after process and broker loss</text>
+<text x="30.00" y="68.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Separate drills · lease and completion from SQL · broker backlog from five-second Prometheus samples</text>
+<text x="30.00" y="110.00" text-anchor="start" fill="#ebf3fc" font-size="17" font-weight="700">Worker killed after renewal</text>
+<rect x="42.00" y="143.00" width="3.00" height="155" rx="4" fill="#57718b"/>
+<rect x="37.00" y="139.00" width="13.00" height="13" rx="7" fill="#ff9088"/>
+<text x="65.00" y="150.00" text-anchor="start" fill="#ff9088" font-size="16" font-weight="700">0.0 s</text>
+<text x="149.00" y="150.00" text-anchor="start" fill="#ebf3fc" font-size="16" font-weight="700">Owner killed</text>
+<text x="149.00" y="173.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Token 1 still holds a place</text>
+<rect x="37.00" y="215.00" width="13.00" height="13" rx="7" fill="#ffbd72"/>
+<text x="65.00" y="226.00" text-anchor="start" fill="#ffbd72" font-size="16" font-weight="700">59.5 s</text>
+<text x="149.00" y="226.00" text-anchor="start" fill="#ebf3fc" font-size="16" font-weight="700">Lease expires</text>
+<text x="149.00" y="249.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Two-second retry delay</text>
+<rect x="37.00" y="291.00" width="13.00" height="13" rx="7" fill="#62dfcb"/>
+<text x="65.00" y="302.00" text-anchor="start" fill="#62dfcb" font-size="16" font-weight="700">61.5 s</text>
+<text x="149.00" y="302.00" text-anchor="start" fill="#ebf3fc" font-size="16" font-weight="700">Replacement succeeds</text>
+<text x="149.00" y="325.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Token 2 · one result · two pages</text>
+<text x="498.00" y="110.00" text-anchor="start" fill="#ebf3fc" font-size="17" font-weight="700">Kafka outage · pending events</text>
+<rect x="543.00" y="138.00" width="365.00" height="1" rx="0" fill="#39495b"/>
+<text x="533.00" y="143.00" text-anchor="end" fill="#b8cadd" font-size="13" font-weight="400">12</text>
+<rect x="543.00" y="214.00" width="365.00" height="1" rx="0" fill="#39495b"/>
+<text x="533.00" y="219.00" text-anchor="end" fill="#b8cadd" font-size="13" font-weight="400">6</text>
+<rect x="543.00" y="290.00" width="365.00" height="1" rx="0" fill="#39495b"/>
+<text x="533.00" y="295.00" text-anchor="end" fill="#b8cadd" font-size="13" font-weight="400">0</text>
+<text x="543.00" y="313.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">0 s</text>
+<text x="634.25" y="313.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">10 s</text>
+<text x="725.50" y="313.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">20 s</text>
+<text x="816.75" y="313.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">30 s</text>
+<text x="908.00" y="313.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">40 s</text>
+<polyline points="543.00,290.00 588.62,290.00 634.25,163.33 679.88,163.33 725.50,163.33 771.12,163.33 816.75,290.00 862.38,290.00 908.00,290.00" stroke="#ffbd72" fill="none" stroke-width="2.7" stroke-linejoin="round"/>
+<rect x="543.00" y="329.00" width="15.00" height="4" rx="1" fill="#ffbd72"/>
+<text x="563.00" y="336.00" text-anchor="start" fill="#ffbd72" font-size="14" font-weight="400">Unpublished</text>
+<polyline points="543.00,290.00 588.62,290.00 634.25,290.00 679.88,290.00 725.50,290.00 771.12,290.00 816.75,277.33 862.38,277.33 908.00,277.33" stroke="#8dc0ff" fill="none" stroke-width="2.7" stroke-linejoin="round"/>
+<rect x="676.00" y="329.00" width="15.00" height="4" rx="1" fill="#8dc0ff"/>
+<text x="696.00" y="336.00" text-anchor="start" fill="#8dc0ff" font-size="14" font-weight="400">Replays</text>
+</g></svg>

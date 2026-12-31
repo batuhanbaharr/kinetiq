@@ -10,11 +10,12 @@ and get a status URL. Workers count pages with PDFBox, and a reporting
 service builds per-tenant totals from Kafka events. The demo uses a
 bundled two-page PDF.
 
-**Why was reporting 17.89 seconds behind on average?** Four workers completed
-all **1,800 jobs** in a local test at **20 jobs/s**. I traced the delay to
-the outbox relay. At the last completion, **520 events** still awaited publication.
+The first sustained test left **520 events** unpublished when the last PDF
+finished. At 20 jobs/s the new relay cut mean reporting delay from **17.94 s
+to 374 ms**. Shorter waits between worker polls brought it down to **43 ms**.
+The API now limits unfinished work and tells clients when to retry.
 
-[Quickstart](#quickstart) · [Architecture](#architecture) · [Load tests](#where-the-time-went) · [Recovery](#failure-and-recovery) · [Redis cache](#caching-the-reporting-summary) · [Limiter experiment](#why-i-removed-the-rate-limiter) · [Next milestone](#what-happens-when-workers-cant-keep-up)
+[Quickstart](#quickstart) · [Architecture](#architecture) · [Load tests](#where-the-time-went) · [Recovery](#failure-and-recovery) · [Redis cache](#caching-the-reporting-summary) · [Limiter experiment](#why-i-removed-the-rate-limiter) · [Admission control](#what-happens-when-workers-cant-keep-up)
 
 ## Architecture
 
@@ -27,8 +28,9 @@ complete while the summary still shows the previous total.
 
 | Problem | Decision | Trade-off |
 | --- | --- | --- |
+| Queue saturation | [Serialize admission][jobs] per workload in PostgreSQL. | A full queue returns `503` for new jobs. Concurrent submissions share a short lock. |
 | Lost submission response | [Store the job and idempotency key together][jobs]. A unique tenant/key pair resolves concurrent retries. | Reusing a key for another fixture returns `409`. |
-| Competing workers | Idle [workers][worker] pull one job over [gRPC][grpc] without database credentials. `FOR UPDATE SKIP LOCKED` skips busy rows. | No strict ordering. Workers wait a second after an empty poll. |
+| Competing workers | Idle [workers][worker] pull one job over [gRPC][grpc] without database credentials. `FOR UPDATE SKIP LOCKED` skips busy rows. | No strict ordering. Empty polls back off from 50 ms to one second. |
 | Crash between commit and send | Commit the job result and one [transactional outbox][outbox] row together. The relay publishes later. | A crash after Kafka acknowledges a send can cause a duplicate. |
 | Duplicate delivery | [Commit the projection][consumer] before the partition offset. [Check both event ID and job ID][projection] on replay. | Matching replays leave totals unchanged. Conflicts stop the consumer. |
 
@@ -91,6 +93,71 @@ page count return `ALREADY_ACCEPTED` without another event.
 
 ## Where the time went
 
+On 29 December 2026 I ran each version three times in a fresh Docker
+Desktop project. Four workers, a 20-job warm-up, then **20 jobs/s for
+90 s** each time. Every trial reconciled 1,800 jobs, 1,800 publication
+markers and 3,600 reported pages. The table shows medians of run statistics.
+
+| Measurement | Original | Relay only | Relay + admission | Final¹ |
+| --- | ---: | ---: | ---: | ---: |
+| HTTP 202 p95 | 4 ms | 3 ms | 3 ms | 3 ms |
+| Observed completion p95 | 1,013 ms | 1,013 ms | 1,013 ms | 105 ms |
+| First claim wait, mean | 501 ms | 500 ms | 500 ms | 24 ms |
+| Worker processing, mean | 0.61 ms | 0.60 ms | 0.61 ms | 0.59 ms |
+| Completion to marker p95 | 34.39 s | 685 ms | 685 ms | 66 ms |
+| Completion to projection, mean | 17.94 s | 374 ms | 370 ms | 43 ms |
+| Unpublished at last completion | 512 | 9 | 11 | 2 |
+| Additional drain | 35.50 s | 353 ms | 383 ms | 34 ms |
+
+**The relay alone reduced mean reporting delay by 97.9%.** It runs after
+completion, so it had little effect on how long clients waited for a job.
+Admission made little difference at this load.
+
+¹ The final version also adapts the worker's empty-poll delay. Observed
+completion p95 fell **89.6%**. The client polls every 100 ms, which limits
+what it can tell us about faster completions. A steadier flow of results
+also kept the relay from backing off between one-second bursts.
+
+![Queue and outbox depth in the first run of each configuration.](docs/assets/flow-backlog.svg)
+
+<details>
+<summary>Throughput, CPU, heap and measurement boundaries</summary>
+
+![Publication rate including drain, marker p95, Job Service CPU and heap.](docs/assets/flow-comparison.svg)
+
+[SQL and timer results](docs/results/flow/trials.csv) · Raw k6 and Prometheus
+samples for [original](docs/results/flow/original), [relay](docs/results/flow/relay),
+[admission](docs/results/flow/protected) and [final](docs/results/flow/adaptive) runs.
+
+An [excluded pilot](docs/results/flow/original/pilot.json) sent 1,801 jobs.
+k6 scheduled one more iteration at the duration boundary, so I capped
+submissions at 1,800 and repeated the baseline from scratch.
+
+All runs used the two-page fixture, one broker, three partitions, one
+reporting consumer and no cache. The Docker VM had 18 CPUs and 7.75 GiB.
+The versions ran in order on one shared host. History accumulated within
+each set. Both admission versions use worker timer counts in place of
+per-job success logs. One millisecond of HTTP p95 or a small heap difference
+is weak evidence on this setup.
+
+The last two versions show a batching trade-off. During the measured
+windows, mean sends per batch fell from about 19 to 1.2 as workers stopped
+finishing in waves. More frequent marker updates bought lower latency.
+[Idle samples](docs/results/flow/adaptive/idle.csv) show one empty relay
+poll/s after settling. The Job Service averaged 0.05% CPU and 61 MiB of
+used heap over those last 35 seconds.
+
+The rate includes the whole interval from first submission to last marker.
+It is limited by the offered workload. The last marker depends on poll
+timing, so compare the full distribution as well. Job and outbox timestamps
+come from PostgreSQL. Reporting times end on the consumer clock, so they
+depend on clock alignment. Five-second scrapes can miss short spikes.
+
+</details>
+
+<details>
+<summary>The original incident and why SQL and Grafana disagree at the peak</summary>
+
 On 25 December 2026, [k6](lab/workload.js) offered **20 jobs/s for 90 s**
 on one Docker Desktop host. All **1,800 submissions** succeeded and
 Reporting eventually counted **3,600 pages**. This run predates Redis.
@@ -109,13 +176,10 @@ Reporting eventually counted **3,600 pages**. This run predates Redis.
 472 completed jobs still had unpublished events. Kafka consumer lag cannot
 show events waiting in PostgreSQL.
 
-The [relay][relay] sends up to 16 events serially, waiting for each Kafka
-acknowledgment and recording it in PostgreSQL. It then waits a full second.
-Even with zero send failures, one relay cannot publish 20 events/s.
+The original relay sent up to 16 events serially, waiting for each Kafka
+acknowledgment and recording it in PostgreSQL. It then waited a full second.
+Even with zero send failures, one relay could never publish 20 events/s.
 Draining the last 520 events took another **35.78 s**.
-
-<details>
-<summary>Why the graph peaks at 495 and how I measured the delay</summary>
 
 The [five-second samples](docs/results/prometheus.csv) peaked at 495 pending
 events at 17:14:45 UTC. Gauges refresh independently of scrapes.
@@ -128,6 +192,77 @@ Mean time to the publication marker was **17.8936 s**, nearly the entire
 acknowledgment. Kafka can deliver the event before that update.
 
 [Full Grafana capture](docs/assets/grafana-overview.png) · [Dashboard queries](monitoring/grafana/overview.json) · [Lab reconciliation](lab/lab.py)
+
+</details>
+
+### Breaking the relay ceiling
+
+The original loop could never sustain 20 events/s. Its one-second pause
+alone capped it at 16, before any network or database work. Raising the
+batch size alone would still pay one round trip per record.
+
+```mermaid
+flowchart TB
+    A["Original · read up to 16"] --> B[Send one and wait]
+    B --> C[Mark one row]
+    C -->|more| B
+    C -->|done| D[Wait 1 s] --> A
+    E["Current · read up to 64"] --> F[Send by job ID]
+    F --> G[Collect acknowledgments]
+    G --> H[Mark successes and defer failures]
+    H -->|full and healthy| E
+    H -->|partial or idle| I[Wait 50 ms to 1 s] --> E
+```
+
+One [relay][relay] owns a bounded batch until all sends settle. PostgreSQL
+connections return to the pool before Kafka I/O. The callback records timing
+and in-flight work. The relay thread waits on futures and writes the markers.
+A single slow acknowledgment can delay its batch. After an empty poll, the
+wait doubles up to one second, so the first event after idle can still wait.
+
+<details>
+<summary>Producer settings, retry policy and ordering</summary>
+
+The batch limit is a record count. Kafka groups bytes per partition
+(16 KiB, 5 ms linger here) and allows up to five outstanding requests per
+broker connection. I kept these settings and used the existing idempotent
+producer with `acks=all`, a 3 s request timeout and a 10 s delivery timeout.
+This lab has one broker and one replica.
+
+The relay backs off after send failures. Failed IDs get a randomized 1–2 s
+delay, doubling up to 16–32 s. Delivery attempts continue while the row
+remains unpublished. Each job has one success event and a stable key.
+Unrelated jobs have no global ordering contract. A restart can resend an
+acknowledged event. The [projection][projection] verifies both identities
+and the stored facts before accepting a duplicate.
+
+In the [crash test](docs/results/flow/relay/relay-crash.json) I blocked the
+marker, waited for the projection and killed Job Service. Restart produced
+one duplicate delivery. The report increased by just one job and two pages.
+
+Polling keeps this setup small. CDC would remove the polling delay but
+would add replication slots, WAL retention and connector recovery to operate.
+I would reconsider it for tighter freshness requirements or more event streams.
+
+</details>
+
+<details>
+<summary>Fixed polling, batch sizes and outstanding sends</summary>
+
+![Throughput under a preloaded backlog for five batch sizes and four publication windows.](docs/assets/flow-sweep.svg)
+
+With 64 records per SQL batch, adding a fixed second between batches
+limited the busy relay to **63 events/s**. Without that sleep, serial sends
+reached **149/s** and a window of 64 reached **7,625/s**. A batch of 128
+drained faster but doubled the possible replay window. I kept 64.
+
+[RelayBench](lab/RelayBench.java) ran in a local JVM against Compose.
+Each configuration had a 128-event warm-up followed by three 512-event
+bursts. I divided the events after the first batch by the interval from
+first to last marker. These short [drain rates](docs/results/flow/relay/sweep.csv)
+exclude idle wake-up, PDF processing and consumer catch-up.
+
+![Grafana during the three relay-only trials. Completion and reporting rates track one another.](docs/assets/grafana-relay.png)
 
 </details>
 
@@ -146,6 +281,25 @@ with Maven tests. These results describe coordination costs for one small PDF.
 
 ## Failure and recovery
 
+On 29 December, I killed a worker after its first lease renewal. One
+remaining worker handled all 3,500 new jobs at 50/s. It also reclaimed
+the interrupted job **61.5 s** after the kill, with fencing token 2.
+
+With Kafka offline, ten more PDFs finished and all ten events stayed in
+PostgreSQL. Reporting held at 61,650 jobs. The relay recorded five failed
+attempts. The last marker arrived **7.2 s after I requested the restart**.
+Replaying one event moved partition 0's committed offset from 20,434 to
+20,435. The report stayed at 61,660 jobs and 123,320 pages.
+
+![Recovery after a worker crash and a separate Kafka outage.](docs/assets/flow-recovery.svg)
+
+[Worker samples](docs/results/flow/adaptive/crash.csv) ·
+[Outage samples](docs/results/flow/adaptive/outage.csv) ·
+[Relay and consumer logs](docs/results/flow/adaptive/events.txt)
+
+<details>
+<summary>Earlier recovery drills and Prometheus capture (25 December)</summary>
+
 | Controlled experiment | Observed result |
 | --- | --- |
 | Kill a worker after its first renewal | One lease expired. A replacement completed attempt 2 with token 2. Reporting added one job and two pages. |
@@ -155,9 +309,6 @@ with Maven tests. These results describe coordination costs for one small PDF.
 I tested [worker loss](docs/results/recovery.json) by killing the process.
 [Concurrent PostgreSQL tests][jobtests] separately cover the late completion
 shown in the sequence diagram.
-
-<details>
-<summary>Prometheus capture of broker recovery and duplicate delivery</summary>
 
 ![Prometheus shows pending outbox events in green draining to zero and the duplicate counter in blue rising from zero to one.](docs/assets/prometheus-recovery.png)
 
@@ -257,21 +408,192 @@ the project has no quota requirement. Even if every tenant respects a quota,
 their combined work can exceed capacity. Losing a worker or processing
 larger PDFs can lower that capacity mid-run.
 
-The earlier outbox backlog made me look at capacity across the whole system.
-Overload protection is my next priority. The relay's publication ceiling
-still needs separate attention. I'd revisit quotas at an API gateway or in
-the application for tenant fairness, abuse prevention or contractual limits.
-
 ## What happens when workers can't keep up?
 
-**Planned milestone · Overload protection and flow control.** I want to use
-stress and overload tests for capacity planning. How much pending work is
-safe, and how quickly can the system recover if worker capacity drops?
+I now limit unfinished work across all Job Service instances that share a
+database. A queued job reserves a place until success or terminal failure.
+A lease expiry or retry keeps that place. This prevents a retry wave from
+competing for new reservations.
 
-I'll investigate how multiple Job Service instances could enforce a bounded
-queue without races and how admission control should treat idempotent retries.
-When should concurrency limits, backpressure or load shedding take effect?
-How should a client respond to an overload signal?
+```mermaid
+flowchart TB
+    Client -->|POST with key| Admission
+    Admission -->|202| PDF["64 active PDFs"]
+    Admission -->|202| Images["8 images · no worker"]
+    PDF -->|pull one| Workers
+    Workers -->|retry within reservation| PDF
+    Workers --> Done["Success or failure releases place"]
+    Admission -->|503| Delay["Retry-After + jitter"]
+    Delay -->|same key, limited retries| Client
+```
+
+At 20 jobs/s, one idle polling interval can accumulate about 20 PDFs.
+**64** allows roughly three such intervals. The right limit depends on the PDF mix
+and acceptable wait. **Eight** limits the unsupported image
+fixture to a small independent backlog. With no image worker, it stays full
+once those places are taken. Each PDF worker already processes one claim
+at a time. A semaphore would duplicate that limit.
+
+With workers stopped, the API admitted **64 of 300** submissions and
+rejected 236. The 202 and 503 response p95s were 2.26 and 1.59 ms.
+All 64 completed when workers returned.
+
+![The queue filled to 64 and drained after workers restarted. The same 72 attempts took 36 ms or 3.93 s depending on retry behavior.](docs/assets/flow-capacity.svg)
+
+Rejecting new work sheds load. Backpressure requires the caller to slow
+down. Against the full queue, 24 [k6 clients](lab/pressure.js) each made
+one request and two retries. Immediate retries produced 72 requests in
+36 ms. Honoring `Retry-After` with exponential backoff and up to 500 ms
+of jitter spread them over **3.93 s**. Neither probe reserved another place.
+
+<details>
+<summary>How concurrent requests share the last place</summary>
+
+```mermaid
+sequenceDiagram
+    participant A as Job Service A
+    participant P as PostgreSQL
+    participant B as Job Service B
+    A->>P: Lock PDF capacity row
+    B->>P: Request same lock
+    A->>P: Insert if active count below limit
+    A->>P: Commit and release
+    P-->>B: Lock granted
+    B->>P: New statement sees full queue
+    B->>P: Find tenant and key
+    alt Same request
+        P-->>B: Existing job (202)
+    else Different fixture
+        P-->>B: Key conflict (409)
+    else New request
+        P-->>B: No job (503 with Retry-After)
+    end
+```
+
+The [policy rows and partial index][capacity] live beside the jobs.
+[Admission][jobs] locks the relevant row **before** the conditional insert.
+At READ COMMITTED, the next statement sees the previous winner. Counting
+without this lock would race. The job itself is the reservation, so rollback
+needs no cleanup. Lowering a limit leaves existing work intact.
+
+This trades a short serialized section and an indexed count per attempt
+for simple recovery. A per-workload counter would avoid scanning active
+entries but would need correct updates on every terminal transition.
+Redis would split reservation and job creation across two databases.
+All writers must follow the same locking protocol. Drain old application
+instances before enabling this policy on an existing database.
+
+</details>
+
+### Why adding workers did little at first
+
+With the original worker loop, one worker accepted 812 of 1,200 submissions
+at 100/s. Four accepted just 799. [SQL completion gaps](docs/results/flow/protected/gaps.csv)
+showed 11 pauses over 900 ms for one worker. They consumed 11.08 s
+of the 12 s probe. An empty poll sent a worker to sleep for a full second.
+At 100/s the queue could fill in 640 ms.
+
+I changed the [worker loop][loop] to wait 50 ms after the first empty
+poll following work, then double the delay up to one second. A burst after
+a long quiet period can still encounter sleeping workers.
+
+![Four workers with fixed and adaptive waits at the same offered loads.](docs/assets/flow-worker-wait.svg)
+
+<details>
+<summary>When rejections started and how long they lasted</summary>
+
+These are single **POST-only** probes. The client skips status and summary
+reads and checks all accepted work after the run. With the new loop, one,
+two and four workers each took all 1,200 requests at 100/s. None of the
+[completion gaps](docs/results/flow/adaptive/gaps.csv) exceeded 900 ms.
+
+![Admitted and shed requests per second, with HTTP 202 p95 for each load.](docs/assets/flow-admission.svg)
+
+At 800/s, four workers finished **23,750 of 24,000** offered jobs. The
+other 250 received 503. [SQL counts](docs/results/flow/adaptive/bins.csv)
+show 552 admissions in the first second, then 799–801 per second. Most of
+the shortfall came at startup. The two-second spike at 1,200/s shed 224
+requests, too short a run to establish a sustainable rate.
+
+[Trial records](docs/results/flow/adaptive/pressure.jsonl) ·
+[k6 results](docs/results/flow/adaptive/pressure-k6.jsonl) ·
+[Grafana with the original worker wait](docs/assets/grafana-fixed-worker.png)
+
+![Grafana during worker scale-up and the four-worker probes. Thirty-second rates smooth short bursts.](docs/assets/grafana-admission.png)
+
+</details>
+
+### What saturated next?
+
+On 30 December I restarted the same lab and raised the offered load.
+Four workers admitted **1,420 jobs/s** at 1,600/s. At 2,400/s, admissions
+fell to **1,092/s**. Every rejection still needed a database connection,
+the fixture lock and an idempotency lookup.
+
+![SQL admissions per second with one and four workers under sustained load.](docs/assets/flow-stress.svg)
+
+<details>
+<summary>Successful and rejected requests, database waits and reconciliation</summary>
+
+| Offered | Workers | Accepted and completed | Rejected | 202 p95 | 503 p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1,600/s × 20 s | 1 | 16,968 | 15,032 | 1.0 ms | 1.1 ms |
+| 1,600/s × 20 s | 4 | 28,395 | 3,605 | 6.3 ms | 12.1 ms |
+| 2,400/s × 30 s | 4 | 32,757 | 39,243 | 6.0 ms | 10.9 ms |
+
+These are single probes with no dropped iterations. Counts include the
+drain. The rates divide admissions by the offered interval. The
+[1,600/s samples](docs/results/flow/adaptive/stress.csv) show consumer lag
+reaching 789 records before catching up. At [2,400/s](docs/results/flow/adaptive/ceiling.csv)
+the pool reached ten active connections with up to four callers waiting.
+In a separate 20 s repeat, 51 of 52 [PostgreSQL samples](docs/results/flow/adaptive/locks.csv)
+showed sessions waiting on the capacity row, with a median of eight
+waiters. No other statement showed a lock wait in those samples.
+
+The lock protects the limit but competes with claims and completions for
+connections. I would test a cheaper rejection path before adding workers.
+The [plans after drain](docs/results/flow/adaptive/plans.txt) use both partial
+indexes. They say little about lock time under load.
+
+[Two excluded pilots](docs/results/flow/adaptive/stress-pilot.jsonl) fell
+short of 32,000 requests. k6 ran out of clients in one and finished one
+iteration short in the other. I increased preallocated clients and allowed
+10 ms for the last iteration while capping actual POSTs.
+
+Including pilots, warm-ups and failure drills, the [final database check](docs/results/flow/adaptive/audit.json)
+matched 189,819 successful jobs to as many published events and reporting
+rows, with 379,638 pages. Counting +1 at submission and −1 at completion
+across the session gave a [peak overlap](docs/results/flow/adaptive/occupancy.csv)
+of 64. This reconstructs timestamps, while the two-server test checks
+the transaction boundary directly.
+
+![Grafana during the 1,600/s trials. The four-worker run shows higher lock waits, lag and request latency.](docs/assets/grafana-stress.png)
+
+</details>
+
+### Reading the dashboards
+
+[Overview](monitoring/grafana/overview.json) covers workers, queue waits,
+retries, JVM memory, CPU and GC. [Admission and delivery](monitoring/grafana/flow.json)
+separates 202 and 503 latency, then follows work from completion to reporting.
+
+| Symptom | First check |
+| --- | --- |
+| New requests get 503 | Compare `kinetiq_jobs_active / kinetiq_jobs_capacity` by fixture with worker availability and first claim wait. |
+| Completions outpace publications | Compare `rate(kinetiq_jobs_succeeded_total[30s])` and `rate(kinetiq_publication_delay_seconds_count[30s])`. Check pending age, relay health, retries and acknowledgment p95. |
+| Markers keep up but reports lag | Check consumer lag, projection delay and duplicate counts. The consumer gauge uses locally known partition ends and can be stale during outages. |
+| Database pressure | Check waiting Hikari requests, lock waiters and transaction rate. A five-second scrape can miss short waits. |
+
+Use rates for per-instance counters. For database-wide gauges, take the
+maximum across replicas to avoid counting the same jobs repeatedly.
+The dashboards use histogram buckets for percentiles. The trial tables
+use direct k6 values, SQL timestamps and timer deltas.
+
+Transaction counts alone cannot tell us how often each query runs. In a
+separate [400-job check](docs/results/flow/sql-k6.json) with one worker and
+Redis enabled, I reset `pg_stat_statements` after warm-up. Over 20.62 s
+PostgreSQL recorded [400 admission locks, 743 claim queries and 326 outbox polls](docs/results/flow/sql-calls.csv),
+about 19, 36 and 16 calls/s respectively. Empty claims cost a query too.
 
 ## Quickstart
 
@@ -306,7 +628,9 @@ curl -i http://127.0.0.1:8080/api/v1/jobs \
 
 The API returns `202 Accepted`. Use the `Location` path or replace `<id>`
 below with the response ID. Reuse the same key to retrieve the same job.
-A new key creates another job.
+A new key creates another job if capacity is available. On a capacity
+`503`, wait at least the `Retry-After` delay (one second here). Reuse the key,
+back off exponentially with jitter and cap retries. A conflicting key gets `409`.
 
 ```sh
 curl -fsS 'http://127.0.0.1:8080/api/v1/jobs/<id>'
@@ -315,7 +639,8 @@ curl -fsS http://127.0.0.1:8081/api/v1/reports/summary
 
 Look for `SUCCEEDED` and `pageCount: 2`. On a fresh stack the summary
 eventually shows `{"completedJobs":1,"totalPages":2}`.
-Open [Grafana](http://127.0.0.1:3000/d/kinetiq/kinetiq-system-overview),
+Open [admission and delivery](http://127.0.0.1:3000/d/kinetiq-flow),
+[Grafana](http://127.0.0.1:3000/d/kinetiq/kinetiq-system-overview),
 [cache metrics](http://127.0.0.1:3000/d/kinetiq-redis) or
 [Prometheus targets](http://127.0.0.1:9091/targets).
 
@@ -335,8 +660,8 @@ docker compose --profile monitoring --profile redis down
 ./mvnw clean verify
 ```
 
-The [29 December 2026 verification](docs/results/tests-2026-12-29.csv) passed
-**87 tests** with no failures, errors or skips. [Three end-to-end tests](end-to-end/src/test/java/io/kinetiq/PdfWorkflowIT.java)
+The [flow verification](docs/results/flow/tests.csv) passed
+**93 tests** with no failures, errors or skips. [Three end-to-end tests](end-to-end/src/test/java/io/kinetiq/PdfWorkflowIT.java)
 run the packaged services through normal execution, worker loss and broker
 recovery with duplicate delivery.
 
@@ -359,6 +684,44 @@ python3 lab/lab.py recover
 python3 lab/lab.py dc --profile '*' down
 ```
 
+For the [flow lab](lab/flow.py) run the following in order. It uses
+separate projects under `out/flow/` and shares ports with the Redis smoke
+test. Pick a fresh alphanumeric session name for each comparison. The
+failure commands intentionally kill processes inside this session.
+
+```sh
+python3 lab/flow.py demo compare
+python3 lab/flow.py demo idle
+python3 lab/pressure.py demo saturation
+python3 lab/pressure.py demo scale
+python3 lab/pressure.py demo crash
+python3 lab/pressure.py demo outage
+python3 lab/pressure.py demo stress
+python3 lab/pressure.py demo profile
+python3 lab/flow.py demo crash-relay
+python3 lab/flow.py demo sweep
+python3 lab/flow.py demo down
+```
+
+`compare` warms four workers, runs the three 90-second trials and exports
+Prometheus samples. `profile` groups admissions and completions by second.
+Match the run ID to `pressure.jsonl`. Its pipe-separated publication values
+follow the columns from `events` through `drain_ms` in [trials.csv](docs/results/flow/trials.csv).
+`sweep` uses the packaged Job Service JAR and JDK 21,
+stops the normal relay and seeds completed jobs directly. Use it last.
+
+For a historical comparison, use a temporary copy of revision `0250d84`
+with today's lab scripts. For relay only, also copy the current
+`JobSucceededRelay.java` and `ReportingConsumer.java`. For admission with
+the old worker wait, use today's sources with `WorkerApplication.java`
+from that revision. Stop each project before starting the next.
+
+Use `KINETIQ_RELAY_BATCH_SIZE` (1–512, default 64) to change the window.
+Keep `KINETIQ_RELAY_ENABLED=true` on exactly one Job Service for each
+database. Set it to `false` on the others. There is no leader election.
+To adjust capacity across replicas, change `job_capacity.max_active` for
+the relevant fixture in the job database.
+
 For the isolated [cache benchmark](lab/redis/bench.py), run
 `python3 lab/redis/bench.py` after `./mvnw clean verify`. It prints fresh JSONL
 and removes its temporary project. `sh lab/redis/smoke.sh` checks the full
@@ -372,13 +735,15 @@ docker compose exec -T postgres psql -U kinetiq -c \
   'SELECT count(*) FROM job_succeeded_outbox WHERE published_at IS NULL'
 ```
 
-Run one relay per job database because concurrent relays can select the same
-events. Published rows have no automatic cleanup. Compose runs one broker,
-and rebuilding the projection from Kafka covers only retained events.
+The queue limit does not bound outbox storage during a long Kafka outage.
+Published rows have no automatic cleanup. Rebuilding the projection from
+Kafka covers only retained events.
 
 </details>
 
+[capacity]: services/job-service/src/main/resources/db/migration/V8__job_capacity.sql
 [jobs]: services/job-service/src/main/java/io/kinetiq/job/infrastructure/persistence/PostgresJobRepository.java
+[loop]: services/worker-service/src/main/java/io/kinetiq/worker/WorkerApplication.java
 [worker]: services/worker-service/src/main/java/io/kinetiq/worker/PdfWorker.java
 [grpc]: contracts/pdf-worker/src/main/proto/kinetiq/worker/v1/pdf_worker.proto
 [outbox]: services/job-service/src/main/resources/db/migration/V6__job_succeeded_outbox.sql

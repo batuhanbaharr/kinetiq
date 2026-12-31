@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="360" viewBox="0 0 960 360" role="img" aria-labelledby="t d">
+<title id="t">Waiting work and unpublished results</title><desc id="d">First trial per configuration · five-second Prometheus samples · time from lab start for each run</desc>
+<g font-family="Arial, Helvetica, sans-serif">
+<rect x="0.00" y="0.00" width="960.00" height="360" rx="10" fill="#141920"/>
+<text x="30.00" y="40.00" text-anchor="start" fill="#ebf3fc" font-size="23" font-weight="700">Waiting work and unpublished results</text>
+<text x="30.00" y="68.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">First trial per configuration · five-second Prometheus samples · time from lab start for each run</text>
+<text x="30.00" y="108.00" text-anchor="start" fill="#ebf3fc" font-size="17" font-weight="700">Queued jobs</text>
+<rect x="75.00" y="136.00" width="365.00" height="1" rx="0" fill="#39495b"/>
+<text x="65.00" y="141.00" text-anchor="end" fill="#b8cadd" font-size="13" font-weight="400">24</text>
+<rect x="75.00" y="212.00" width="365.00" height="1" rx="0" fill="#39495b"/>
+<text x="65.00" y="217.00" text-anchor="end" fill="#b8cadd" font-size="13" font-weight="400">12</text>
+<rect x="75.00" y="288.00" width="365.00" height="1" rx="0" fill="#39495b"/>
+<text x="65.00" y="293.00" text-anchor="end" fill="#b8cadd" font-size="13" font-weight="400">0</text>
+<text x="75.00" y="311.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">0 s</text>
+<text x="166.25" y="311.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">25 s</text>
+<text x="257.50" y="311.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">50 s</text>
+<text x="348.75" y="311.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">75 s</text>
+<text x="440.00" y="311.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">100 s</text>
+<polyline points="75.00,288.00 93.25,288.00 111.50,193.00 129.75,212.00 148.00,231.00 166.25,256.33 184.50,262.67 202.75,281.67 221.00,174.00 239.25,186.67 257.50,205.67 275.75,224.67 294.00,243.67 312.25,256.33 330.50,275.33 348.75,180.33 367.00,180.33 385.25,193.00 403.50,212.00 421.75,224.67 440.00,288.00" stroke="#ffbd72" fill="none" stroke-width="2.7" stroke-linejoin="round"/>
+<rect x="75.00" y="327.00" width="15.00" height="4" rx="1" fill="#ffbd72"/>
+<text x="95.00" y="334.00" text-anchor="start" fill="#ffbd72" font-size="14" font-weight="400">Original</text>
+<polyline points="75.00,288.00 93.25,288.00 111.50,186.67 129.75,205.67 148.00,231.00 166.25,250.00 184.50,269.00 202.75,288.00 221.00,174.00 239.25,193.00 257.50,212.00 275.75,224.67 294.00,243.67 312.25,256.33 330.50,275.33 348.75,167.67 367.00,186.67 385.25,205.67 403.50,218.33" stroke="#8dc0ff" fill="none" stroke-width="2.7" stroke-linejoin="round"/>
+<rect x="184.00" y="327.00" width="15.00" height="4" rx="1" fill="#8dc0ff"/>
+<text x="204.00" y="334.00" text-anchor="start" fill="#8dc0ff" font-size="14" font-weight="400">Relay</text>
+<polyline points="75.00,288.00 93.25,288.00 111.50,281.67 129.75,281.67 148.00,281.67 166.25,281.67 184.50,281.67 202.75,281.67 221.00,288.00 239.25,281.67 257.50,281.67 275.75,288.00 294.00,288.00 312.25,288.00 330.50,288.00 348.75,288.00 367.00,288.00 385.25,281.67 403.50,288.00" stroke="#62dfcb" fill="none" stroke-width="2.7" stroke-linejoin="round"/>
+<rect x="269.00" y="327.00" width="15.00" height="4" rx="1" fill="#62dfcb"/>
+<text x="289.00" y="334.00" text-anchor="start" fill="#62dfcb" font-size="14" font-weight="400">Final</text>
+<text x="495.00" y="108.00" text-anchor="start" fill="#ebf3fc" font-size="17" font-weight="700">Pending outbox rows</text>
+<rect x="540.00" y="136.00" width="365.00" height="1" rx="0" fill="#39495b"/>
+<text x="530.00" y="141.00" text-anchor="end" fill="#b8cadd" font-size="13" font-weight="400">600</text>
+<rect x="540.00" y="212.00" width="365.00" height="1" rx="0" fill="#39495b"/>
+<text x="530.00" y="217.00" text-anchor="end" fill="#b8cadd" font-size="13" font-weight="400">300</text>
+<rect x="540.00" y="288.00" width="365.00" height="1" rx="0" fill="#39495b"/>
+<text x="530.00" y="293.00" text-anchor="end" fill="#b8cadd" font-size="13" font-weight="400">0</text>
+<text x="540.00" y="311.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">0 s</text>
+<text x="631.25" y="311.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">35 s</text>
+<text x="722.50" y="311.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">70 s</text>
+<text x="813.75" y="311.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">105 s</text>
+<text x="905.00" y="311.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">140 s</text>
+<polyline points="540.00,288.00 553.04,288.00 566.07,284.45 579.11,274.57 592.14,268.75 605.18,258.61 618.21,253.04 631.25,243.16 644.29,242.40 657.32,232.77 670.36,226.95 683.39,217.07 696.43,211.24 709.46,201.61 722.50,195.79 735.54,191.23 748.57,185.40 761.61,175.77 774.64,167.92 787.68,160.32 800.71,170.45 813.75,190.72 826.79,206.93 839.82,227.20 852.86,243.41 865.89,263.68" stroke="#ffbd72" fill="none" stroke-width="2.7" stroke-linejoin="round"/>
+<rect x="540.00" y="327.00" width="15.00" height="4" rx="1" fill="#ffbd72"/>
+<text x="560.00" y="334.00" text-anchor="start" fill="#ffbd72" font-size="14" font-weight="400">Original</text>
+<polyline points="540.00,288.00 553.04,288.00 566.07,288.00 579.11,288.00 592.14,288.00 605.18,282.68 618.21,282.68 631.25,282.68 644.29,288.00 657.32,288.00 670.36,282.68 683.39,282.68 696.43,288.00 709.46,282.93 722.50,282.93 735.54,288.00 748.57,288.00 761.61,288.00 774.64,288.00" stroke="#8dc0ff" fill="none" stroke-width="2.7" stroke-linejoin="round"/>
+<rect x="649.00" y="327.00" width="15.00" height="4" rx="1" fill="#8dc0ff"/>
+<text x="669.00" y="334.00" text-anchor="start" fill="#8dc0ff" font-size="14" font-weight="400">Relay</text>
+<polyline points="540.00,288.00 553.04,288.00 566.07,287.75 579.11,288.00 592.14,288.00 605.18,288.00 618.21,288.00 631.25,288.00 644.29,288.00 657.32,288.00 670.36,287.75 683.39,287.75 696.43,287.75 709.46,287.49 722.50,287.75 735.54,287.75 748.57,287.75 761.61,287.75 774.64,287.75" stroke="#62dfcb" fill="none" stroke-width="2.7" stroke-linejoin="round"/>
+<rect x="734.00" y="327.00" width="15.00" height="4" rx="1" fill="#62dfcb"/>
+<text x="754.00" y="334.00" text-anchor="start" fill="#62dfcb" font-size="14" font-weight="400">Final</text>
+</g></svg>
