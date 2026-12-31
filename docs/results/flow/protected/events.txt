@@ -1,0 +1,11 @@
+2026-12-29T19:37:06.597Z  INFO 1 --- [kinetiq-job-service] [           main] i.k.j.i.kafka.JobSucceededRelay          : Starting outbox relay with up to 64 events in flight
+2026-12-29T19:37:10.219Z  INFO 1 --- [kinetiq-reporting-service] [orting-consumer] k.c.c.i.ConsumerRebalanceListenerInvoker : [Consumer clientId=consumer-kinetiq-reporting-v1-1, groupId=kinetiq-reporting-v1] Adding newly assigned partitions: [kinetiq.jobs.v1-0, kinetiq.jobs.v1-1, kinetiq.jobs.v1-2]
+2026-12-29T19:37:25.280Z  INFO 1 --- [kinetiq-job-service] [   outbox-relay] o.a.k.clients.producer.KafkaProducer     : [Producer clientId=producer-1] Instantiated an idempotent producer.
+2026-12-29T19:49:28.228Z  WARN 1 --- [kinetiq-job-service] [   outbox-relay] i.k.j.i.kafka.JobSucceededRelay          : Outbox batch confirmed 0, retrying 1 (TimeoutException)
+2026-12-29T19:49:32.231Z  WARN 1 --- [kinetiq-job-service] [   outbox-relay] i.k.j.i.kafka.JobSucceededRelay          : Outbox batch confirmed 0, retrying 1 (TimeoutException)
+2026-12-29T19:49:36.242Z  WARN 1 --- [kinetiq-job-service] [   outbox-relay] i.k.j.i.kafka.JobSucceededRelay          : Outbox batch confirmed 0, retrying 1 (TimeoutException)
+2026-12-29T19:49:40.248Z  WARN 1 --- [kinetiq-job-service] [   outbox-relay] i.k.j.i.kafka.JobSucceededRelay          : Outbox batch confirmed 0, retrying 1 (TimeoutException)
+2026-12-29T19:49:44.250Z  WARN 1 --- [kinetiq-job-service] [   outbox-relay] i.k.j.i.kafka.JobSucceededRelay          : Outbox batch confirmed 0, retrying 1 (TimeoutException)
+2026-12-29T19:49:45.534Z  INFO 1 --- [kinetiq-reporting-service] [orting-consumer] k.c.c.i.ConsumerRebalanceListenerInvoker : [Consumer clientId=consumer-kinetiq-reporting-v1-1, groupId=kinetiq-reporting-v1] Adding newly assigned partitions: [kinetiq.jobs.v1-0, kinetiq.jobs.v1-1, kinetiq.jobs.v1-2]
+[2026-12-29 19:37:10,208] INFO [GroupCoordinator id=1 topic=__consumer_offsets partition=38] Stabilized group kinetiq-reporting-v1 generation 1 with 1 members. (org.apache.kafka.coordinator.group.GroupMetadataManager)
+[2026-12-29 19:49:45,526] INFO [GroupCoordinator id=1 topic=__consumer_offsets partition=38] Stabilized group kinetiq-reporting-v1 generation 2 with 1 members. (org.apache.kafka.coordinator.group.GroupMetadataManager)

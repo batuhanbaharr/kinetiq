@@ -1,0 +1,12 @@
+module,suite,tests,failures,errors,skipped,seconds
+pdf-worker,io.kinetiq.worker.v1.PdfWorkerContractTest,4,0,0,0,0.038
+end-to-end,io.kinetiq.PdfWorkflowIT,3,0,0,0,88.802
+job-service,io.kinetiq.job.JobServiceApplicationTest,39,0,0,0,56.972
+job-service,io.kinetiq.job.infrastructure.kafka.JobSucceededRelayTest,5,0,0,0,5.559
+job-service,io.kinetiq.job.submit.SubmitJobCommandTest,2,0,0,0,0.043
+job-service,io.kinetiq.job.submit.SubmitJobHandlerTest,2,0,0,0,0.399
+reporting-service,io.kinetiq.reporting.ReportingServiceApplicationTest,5,0,0,0,7.042
+reporting-service,io.kinetiq.reporting.infrastructure.kafka.CachedSummaryTest,5,0,0,0,5.396
+reporting-service,io.kinetiq.reporting.infrastructure.kafka.JobSucceededListenerTest,8,0,0,0,0.025
+reporting-service,io.kinetiq.reporting.infrastructure.kafka.ReportingConsumerTest,4,0,0,0,22.717
+worker-service,io.kinetiq.worker.PdfWorkerTest,16,0,0,0,1.47

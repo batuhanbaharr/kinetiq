@@ -1,0 +1,23 @@
+SELECT count(*) FROM jobs WHERE fixture_id = 'sample-pdf' AND state IN ('QUEUED', 'RUNNING', 'RETRY_WAIT')
+Aggregate  (cost=4.15..4.16 rows=1 width=8) (actual time=0.006..0.007 rows=1 loops=1)
+  Buffers: shared hit=1
+  ->  Index Only Scan using jobs_active_by_fixture on jobs  (cost=0.12..4.14 rows=1 width=0) (actual time=0.005..0.005 rows=0 loops=1)
+        Index Cond: (fixture_id = 'sample-pdf'::text)
+        Heap Fetches: 0
+        Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=195
+Planning Time: 0.222 ms
+Execution Time: 0.019 ms
+
+SELECT event_id, job_id, payload::text AS payload, failed_attempts FROM job_succeeded_outbox
+WHERE published_at IS NULL AND next_attempt_at <= statement_timestamp() ORDER BY next_attempt_at, event_id LIMIT 64
+Limit  (cost=0.13..6.11 rows=1 width=76) (actual time=0.011..0.011 rows=0 loops=1)
+  Buffers: shared hit=1
+  ->  Index Scan using job_succeeded_pending on job_succeeded_outbox  (cost=0.13..6.11 rows=1 width=76) (actual time=0.010..0.010 rows=0 loops=1)
+        Index Cond: (next_attempt_at <= statement_timestamp())
+        Buffers: shared hit=1
+Planning:
+  Buffers: shared hit=128 read=1
+Planning Time: 0.179 ms
+Execution Time: 0.021 ms

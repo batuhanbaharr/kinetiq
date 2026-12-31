@@ -1,0 +1,25 @@
+{
+  "jobs": {
+    "succeeded": 189819,
+    "pages": 379638
+  },
+  "outbox": {
+    "events": 189819,
+    "marked": 189819,
+    "failedAttempts": 5,
+    "distinctEvents": 189819,
+    "distinctJobs": 189819
+  },
+  "projection": {
+    "rows": 189819,
+    "distinctJobs": 189819,
+    "distinctEvents": 189819,
+    "pages": 379638
+  },
+  "summary": {
+    "completedJobs": 189819,
+    "totalPages": 379638
+  },
+  "peakOverlap": 64,
+  "deadlocks": 0
+}
