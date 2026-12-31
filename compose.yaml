@@ -192,6 +192,7 @@ services:
     volumes:
       - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./monitoring/grafana/overview.json:/etc/kinetiq/overview.json:ro
+      - ./monitoring/grafana/flow.json:/etc/kinetiq/flow.json:ro
       - ./monitoring/grafana/redis.json:/etc/kinetiq/redis.json:ro
       - grafana-data:/var/lib/grafana
 
