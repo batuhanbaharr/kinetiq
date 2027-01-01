@@ -658,8 +658,110 @@ This lab has private service addresses, plaintext internal traffic and one
 configured tenant. There is no node redundancy. The default local storage
 survives Pod replacement. Deleting the cluster destroys that storage.
 
+### What the single node measured
+
+The [same k6 script](lab/workload.js) ran inside the cluster with 20 virtual
+users and a two-page PDF. Each configuration warmed up with 20 jobs, then
+ran three batches of 100. All 900 measured submissions succeeded with zero
+rejections. Job IDs, event IDs, tenants, pages and reporting totals reconciled
+after each batch. The table shows medians across the three trials.
+
+| Workers | Jobs/s | Efficiency | Observed p50 / p95 / p99 (ms) | Mean queue wait (ms) | Completions per worker |
+| ---: | ---: | ---: | ---: | ---: | --- |
+| 1 | 93.68 | 100% | 109 / 631 / 631 | 144.98 | 300 |
+| 2 | 130.07 | 69.4% | 110 / 314 / 315 | 89.45 | 206 / 94 |
+| 4 | 180.27 | 48.1% | 109 / 112 / 114 | 44.96 | 38 / 115 / 38 / 109 |
+
+[Trial data](docs/results/kind/scaling.json) show four-worker rates from
+104.95 to 183.09 jobs/s. One worker handled zero jobs in the slowest batch.
+Throughput uses the k6 run duration, excluding subsequent reconciliation.
+Efficiency divides throughput by workers times the one-worker rate. Status
+polls are 100 ms apart and each p99 covers just 100 jobs. These are short
+bursts. [Equivalent Compose batches](docs/results/kind/compose.csv) reached
+104.31, 155.03 and 68.45 jobs/s respectively. Resource limits, networking
+and idle timing differ, so this cannot isolate the cost of Kubernetes.
+
+[Worker cgroups](docs/results/kind/scaling.csv) averaged 114, 147 and 163
+millicores in aggregate across each measurement window including gaps.
+End-of-window memory including cache was 88, 171 and 345 MiB. No blocked
+session appeared in 65 samples of PostgreSQL lock waits. Short waits can
+fall between samples.
+
+- [Workflow](docs/results/kind/workflow.json) verified the Kafka key and
+  payload at partition 2, offset 645, and a single two-page projection.
+- [Worker loss](docs/results/kind/crash.json) after a heartbeat produced a
+  ready replacement in 2.248 s. Success took 61.980 s from the same delete
+  request. SQL showed `RETRY_WAIT` with eligibility two seconds after lease
+  expiry, token 2 on completion and one projection. An [earlier run](docs/results/kind/crash-first.json)
+  measured 2.278 s and 62.774 s with eligibility inferred from the lease.
+- [Admission](docs/results/kind/admission.json) with zero workers returned
+  64 HTTP 202 and 236 HTTP 503 with `Retry-After: 1`. Replaying an accepted
+  key returned the same job. Four workers drained all 64 jobs.
+- [Persistence](docs/results/kind/persistence.json) preserved all three
+  volume bindings and a prior Kafka record. The worker restarted twice
+  during the Job database outage. The pending event took 25.923 s from
+  completion to publication marker with ClusterIP clients, compared with
+  63.881 s in a [headless pilot](docs/results/kind/headless-pilot.json).
+  Each setup ran once. Outage duration and randomized backoff also vary.
+- [Cache](docs/results/kind/cache.json) confirmed SQL fallback and
+  subsequent hits. [Events, logs and SQL](docs/results/kind/observations.txt)
+  show 2,057 jobs and 4,114 pages before and after a stop and deploy.
+  A [fresh submission](docs/results/kind/resume.json) then completed.
+- [Cold start](docs/results/kind/startup.txt) exposed a race when the
+  Spring JVMs started before database DNS worked. The Kubernetes ConfigMap
+  gives Flyway up to eight connection retries with an eight-second maximum
+  interval. With both databases deliberately delayed for 14 seconds, both
+  original containers reached readiness without restarting. After a separate
+  node restart each JVM retried seven times and started in about 48 seconds.
+  The retries cover startup only. A long outage can still exhaust them.
+- The [final audit](docs/results/kind/audit.json) matched all 2,062 jobs
+  with their published outbox payloads, Kafka keys and values, and reporting
+  rows (4,124 pages). This includes pilots and warm-ups. No duplicate record
+  appeared in this history. A crash between Kafka acknowledgment and the
+  PostgreSQL marker can still cause a duplicate.
+
 <details>
-<summary>Inspect, troubleshoot and stop</summary>
+<summary>Run experiments, troubleshoot and stop</summary>
+
+[Experiments](lab/kube.py) use ephemeral loopback forwards and unique
+submission keys. Run them sequentially on an idle base deployment with
+only completed sample PDFs. They retain test data. The crash and persistence
+commands deliberately interrupt components in the lab. Each successful
+command writes a timestamped JSON file to `out/kind/`. Scaling uses cgroup v2.
+The crash test switches only one Pod to the held image. Its ReplicaSet
+keeps the normal template. A slow test client may miss the brief retry
+state. Inspect the row and worker logs before repeating a failed test.
+
+```sh
+python3 lab/kube.py workflow
+python3 lab/kube.py scaling
+python3 lab/kube.py crash
+python3 lab/kube.py admission
+python3 lab/kube.py persistence
+bash lab/kind.sh deploy redis
+python3 lab/kube.py cache
+bash lab/kind.sh deploy base
+python3 lab/kube.py audit
+```
+
+The audit reads all three partitions directly, leaving the reporting
+consumer offsets alone. Use it on a small, idle lab before Kafka retention
+removes any records. It compares the full history in memory.
+
+To reproduce the delayed database start, begin with a drained base lab.
+The early JVMs should stay unready. The normal deploy brings back both
+databases, Kafka and the worker. Compare Pod names and restart counts.
+
+```sh
+bash lab/kind.sh stop
+bash lab/kind.sh k scale deployment/job-service deployment/reporting-service --replicas=1
+sleep 14
+bash lab/kind.sh k get pods
+bash lab/kind.sh k logs deployment/job-service --tail=15
+bash lab/kind.sh deploy
+bash lab/kind.sh k get pods
+python3 lab/kube.py workflow
+```
 
 Inspect the running lab with these commands. Use `--previous` for a
 container that has restarted within the same Pod.
