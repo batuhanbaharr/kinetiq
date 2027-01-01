@@ -1,0 +1,14 @@
+{
+  "job": "aeff9cb7-f411-411f-867b-b90ae106b20c",
+  "event": "504222fb-bb55-4667-ab13-0793c2a198ec",
+  "state": "SUCCEEDED",
+  "pages": 2,
+  "worker": "worker-service-db9685bbf-ktxxm",
+  "partition": 1,
+  "offset": 670,
+  "before": 2057,
+  "after": {
+    "completedJobs": 2058,
+    "totalPages": 4116
+  }
+}

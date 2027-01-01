@@ -1,0 +1,362 @@
+{
+  "1": {
+    "medianJobsPerSecond": 93.68262892785371,
+    "efficiency": 1.0,
+    "resourcesBefore": {
+      "worker-service-db9685bbf-wx6pk": {
+        "timestamp": 1798741783.9000142,
+        "usageUs": 1082599,
+        "throttledUs": 400228,
+        "memoryBytes": 80900096
+      }
+    },
+    "resourcesAfter": {
+      "worker-service-db9685bbf-wx6pk": {
+        "timestamp": 1798741790.496932,
+        "usageUs": 1834895,
+        "throttledUs": 400228,
+        "memoryBytes": 91754496
+      }
+    },
+    "trials": [
+      {
+        "run": "209d1eba4bf74efab3444b2603301456",
+        "accepted": 100,
+        "rejected": 0,
+        "completed": 100,
+        "jobsPerSecond": 78.03725375351407,
+        "observedMs": {
+          "p(95)": 839,
+          "p(99)": 840,
+          "max": 840,
+          "avg": 242.18,
+          "min": 103,
+          "med": 109,
+          "p(90)": 738
+        },
+        "meanWaitMs": 182.07181,
+        "workers": {
+          "worker-service-db9685bbf-wx6pk": 100
+        },
+        "lockSamples": 9,
+        "maxBlocked": 0,
+        "after": {
+          "completedJobs": 1151,
+          "totalPages": 2302
+        }
+      },
+      {
+        "run": "d792ee1198734e16ab3d01b98dc713a4",
+        "accepted": 100,
+        "rejected": 0,
+        "completed": 100,
+        "jobsPerSecond": 93.68262892785371,
+        "observedMs": {
+          "min": 103,
+          "med": 106.5,
+          "p(90)": 631,
+          "p(95)": 631,
+          "p(99)": 631.01,
+          "max": 632,
+          "avg": 208.8
+        },
+        "meanWaitMs": 136.23015999999998,
+        "workers": {
+          "worker-service-db9685bbf-wx6pk": 100
+        },
+        "lockSamples": 8,
+        "maxBlocked": 0,
+        "after": {
+          "completedJobs": 1251,
+          "totalPages": 2502
+        }
+      },
+      {
+        "run": "4b10e48425634228af2d97e84d6b36cb",
+        "accepted": 100,
+        "rejected": 0,
+        "completed": 100,
+        "jobsPerSecond": 94.7822602678215,
+        "observedMs": {
+          "med": 109,
+          "p(90)": 521,
+          "p(95)": 522,
+          "p(99)": 523.0199999999999,
+          "max": 624,
+          "avg": 192.43,
+          "min": 103
+        },
+        "meanWaitMs": 144.97880000000004,
+        "workers": {
+          "worker-service-db9685bbf-wx6pk": 100
+        },
+        "lockSamples": 8,
+        "maxBlocked": 0,
+        "after": {
+          "completedJobs": 1351,
+          "totalPages": 2702
+        }
+      }
+    ]
+  },
+  "2": {
+    "medianJobsPerSecond": 130.06875922370412,
+    "efficiency": 0.6941989177303717,
+    "resourcesBefore": {
+      "worker-service-db9685bbf-rv8xf": {
+        "timestamp": 1798741795.133125,
+        "usageUs": 746661,
+        "throttledUs": 134466,
+        "memoryBytes": 72855552
+      },
+      "worker-service-db9685bbf-wx6pk": {
+        "timestamp": 1798741795.1758049,
+        "usageUs": 1916118,
+        "throttledUs": 400228,
+        "memoryBytes": 92532736
+      }
+    },
+    "resourcesAfter": {
+      "worker-service-db9685bbf-rv8xf": {
+        "timestamp": 1798741801.529569,
+        "usageUs": 1446277,
+        "throttledUs": 168323,
+        "memoryBytes": 87212032
+      },
+      "worker-service-db9685bbf-wx6pk": {
+        "timestamp": 1798741801.572015,
+        "usageUs": 2156606,
+        "throttledUs": 400228,
+        "memoryBytes": 92389376
+      }
+    },
+    "trials": [
+      {
+        "run": "2395fe10b0f2405e9906f2d65d8475bf",
+        "accepted": 100,
+        "rejected": 0,
+        "completed": 100,
+        "jobsPerSecond": 130.06875922370412,
+        "observedMs": {
+          "min": 103,
+          "med": 110,
+          "p(90)": 317,
+          "p(95)": 318,
+          "p(99)": 318,
+          "max": 318,
+          "avg": 150.81
+        },
+        "meanWaitMs": 89.44657999999998,
+        "workers": {
+          "worker-service-db9685bbf-rv8xf": 42,
+          "worker-service-db9685bbf-wx6pk": 58
+        },
+        "lockSamples": 7,
+        "maxBlocked": 0,
+        "after": {
+          "completedJobs": 1471,
+          "totalPages": 2942
+        }
+      },
+      {
+        "run": "f50b7aca56b54872baac303c42f943db",
+        "accepted": 100,
+        "rejected": 0,
+        "completed": 100,
+        "jobsPerSecond": 134.06989851872643,
+        "observedMs": {
+          "p(95)": 312,
+          "p(99)": 315,
+          "max": 315,
+          "avg": 146.86,
+          "min": 102,
+          "med": 106,
+          "p(90)": 311
+        },
+        "meanWaitMs": 76.07967000000002,
+        "workers": {
+          "worker-service-db9685bbf-rv8xf": 78,
+          "worker-service-db9685bbf-wx6pk": 22
+        },
+        "lockSamples": 7,
+        "maxBlocked": 0,
+        "after": {
+          "completedJobs": 1571,
+          "totalPages": 3142
+        }
+      },
+      {
+        "run": "ffbcae0d2b8b4a9085fa6f5421119759",
+        "accepted": 100,
+        "rejected": 0,
+        "completed": 100,
+        "jobsPerSecond": 104.67549216236547,
+        "observedMs": {
+          "max": 314,
+          "avg": 182.91,
+          "min": 102,
+          "med": 207.5,
+          "p(90)": 314,
+          "p(95)": 314,
+          "p(99)": 314
+        },
+        "meanWaitMs": 108.79660000000001,
+        "workers": {
+          "worker-service-db9685bbf-rv8xf": 86,
+          "worker-service-db9685bbf-wx6pk": 14
+        },
+        "lockSamples": 8,
+        "maxBlocked": 0,
+        "after": {
+          "completedJobs": 1671,
+          "totalPages": 3342
+        }
+      }
+    ]
+  },
+  "4": {
+    "medianJobsPerSecond": 180.27233279818648,
+    "efficiency": 0.4810719310007213,
+    "resourcesBefore": {
+      "worker-service-db9685bbf-775pg": {
+        "timestamp": 1798741807.372598,
+        "usageUs": 856049,
+        "throttledUs": 68176,
+        "memoryBytes": 81989632
+      },
+      "worker-service-db9685bbf-rv8xf": {
+        "timestamp": 1798741807.4143791,
+        "usageUs": 1487789,
+        "throttledUs": 168323,
+        "memoryBytes": 90304512
+      },
+      "worker-service-db9685bbf-sg2zh": {
+        "timestamp": 1798741807.457974,
+        "usageUs": 812670,
+        "throttledUs": 458416,
+        "memoryBytes": 80195584
+      },
+      "worker-service-db9685bbf-wx6pk": {
+        "timestamp": 1798741807.500114,
+        "usageUs": 2190567,
+        "throttledUs": 400228,
+        "memoryBytes": 94740480
+      }
+    },
+    "resourcesAfter": {
+      "worker-service-db9685bbf-775pg": {
+        "timestamp": 1798741814.249952,
+        "usageUs": 1129615,
+        "throttledUs": 68176,
+        "memoryBytes": 87793664
+      },
+      "worker-service-db9685bbf-rv8xf": {
+        "timestamp": 1798741814.292951,
+        "usageUs": 1798273,
+        "throttledUs": 168323,
+        "memoryBytes": 95059968
+      },
+      "worker-service-db9685bbf-sg2zh": {
+        "timestamp": 1798741814.3351738,
+        "usageUs": 1085147,
+        "throttledUs": 458416,
+        "memoryBytes": 83779584
+      },
+      "worker-service-db9685bbf-wx6pk": {
+        "timestamp": 1798741814.377014,
+        "usageUs": 2452439,
+        "throttledUs": 400228,
+        "memoryBytes": 95064064
+      }
+    },
+    "trials": [
+      {
+        "run": "b00c0599b3c24cb29d5e1d2713f073d6",
+        "accepted": 100,
+        "rejected": 0,
+        "completed": 100,
+        "jobsPerSecond": 180.27233279818648,
+        "observedMs": {
+          "min": 103,
+          "med": 109,
+          "p(90)": 112,
+          "p(95)": 112,
+          "p(99)": 114.01,
+          "max": 115,
+          "avg": 108.76
+        },
+        "meanWaitMs": 43.392660000000085,
+        "workers": {
+          "worker-service-db9685bbf-775pg": 10,
+          "worker-service-db9685bbf-rv8xf": 20,
+          "worker-service-db9685bbf-sg2zh": 10,
+          "worker-service-db9685bbf-wx6pk": 60
+        },
+        "lockSamples": 5,
+        "maxBlocked": 0,
+        "after": {
+          "completedJobs": 1791,
+          "totalPages": 3582
+        }
+      },
+      {
+        "run": "30f6579d94b947a297a44049e2b8aeba",
+        "accepted": 100,
+        "rejected": 0,
+        "completed": 100,
+        "jobsPerSecond": 104.95450415361228,
+        "observedMs": {
+          "avg": 184.17,
+          "min": 101,
+          "med": 207,
+          "p(90)": 314.1,
+          "p(95)": 315,
+          "p(99)": 315.01,
+          "max": 316
+        },
+        "meanWaitMs": 114.31511,
+        "workers": {
+          "worker-service-db9685bbf-775pg": 12,
+          "worker-service-db9685bbf-rv8xf": 75,
+          "worker-service-db9685bbf-sg2zh": 13,
+          "worker-service-db9685bbf-wx6pk": 0
+        },
+        "lockSamples": 8,
+        "maxBlocked": 0,
+        "after": {
+          "completedJobs": 1891,
+          "totalPages": 3782
+        }
+      },
+      {
+        "run": "668ae5edd7cc4bfe8a4bfda34c2498fb",
+        "accepted": 100,
+        "rejected": 0,
+        "completed": 100,
+        "jobsPerSecond": 183.09370678971356,
+        "observedMs": {
+          "p(99)": 113.01,
+          "max": 114,
+          "avg": 107.29,
+          "min": 102,
+          "med": 108,
+          "p(90)": 111,
+          "p(95)": 112
+        },
+        "meanWaitMs": 44.95983999999993,
+        "workers": {
+          "worker-service-db9685bbf-775pg": 16,
+          "worker-service-db9685bbf-rv8xf": 20,
+          "worker-service-db9685bbf-sg2zh": 15,
+          "worker-service-db9685bbf-wx6pk": 49
+        },
+        "lockSamples": 5,
+        "maxBlocked": 0,
+        "after": {
+          "completedJobs": 1991,
+          "totalPages": 3982
+        }
+      }
+    ]
+  }
+}

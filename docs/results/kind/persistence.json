@@ -1,0 +1,49 @@
+{
+  "volumes": {
+    "postgres": "pvc-d0718efa-90d8-4593-9fa5-1236ed9fd4de",
+    "reporting-postgres": "pvc-818781bc-f144-4fad-8fca-5885c81a8db2",
+    "kafka": "pvc-cacf2711-eb21-4d05-a944-3b1620820b69"
+  },
+  "replacements": {
+    "postgres": {
+      "old": "3bed384a-b3c5-4e76-8822-ad57fc1e4900",
+      "new": "de2bdff0-0ae3-43f7-af95-d07119df514d",
+      "readySeconds": 4.409,
+      "apiSeconds": 10.385
+    },
+    "reporting-postgres": {
+      "old": "2c8cc5d6-c52f-4169-bfb4-3ac32005afc0",
+      "new": "3d32b965-247c-411e-b3b0-126be7861183",
+      "readySeconds": 5.01,
+      "apiSeconds": 5.682
+    },
+    "kafka": {
+      "old": "f35093f3-7ed4-4007-92d2-bdba25b290fe",
+      "new": "a7f342cf-980b-42fa-be2c-43f19926c003",
+      "readySeconds": 19.327
+    }
+  },
+  "retained": {
+    "job": "3a46c4dc-176e-41c8-aaa9-8bb90132a12d",
+    "event": "d9ce0a1c-d17a-49a2-b47b-368348defdaf",
+    "state": "SUCCEEDED",
+    "pages": 2,
+    "worker": "worker-service-db9685bbf-wx6pk",
+    "partition": 2,
+    "offset": 323,
+    "before": 1029,
+    "after": {
+      "completedJobs": 1030,
+      "totalPages": 2060
+    }
+  },
+  "outageJob": "0cf3e9d1-a980-4be9-bf73-83dc80ad8b33",
+  "failedAttemptsObserved": 1,
+  "failuresBeforeMark": 2,
+  "markerDelaySeconds": 25.923,
+  "workerRestarts": 2,
+  "after": {
+    "completedJobs": 1031,
+    "totalPages": 2062
+  }
+}

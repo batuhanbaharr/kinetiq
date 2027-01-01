@@ -1,0 +1,200 @@
+Kinetiq | 2027-01-01 UTC | single-node ARM64 kind lab
+Selected Pod snapshots, logs, DNS answers and SQL checks. Query order follows observations.txt.
+Job Service precedes Reporting in the logs. Health pairs below show liveness then readiness.
+
+1. Docker Desktop startup before Flyway connection retries. Both JVMs eventually recovered.
+Previous and current container logs, worker init, getent hosts and SQL.
+Fri Jan  1 12:33:04 UTC 2027
+NAME                                 READY   STATUS      RESTARTS      AGE   IP            NODE                            NOMINATED NODE   READINESS GATES
+job-service-6bdf686bb-ch7bc          1/1     Running     3 (40s ago)   18h   10.244.0.2    kinetiq-pdf-lab-control-plane   <none>           <none>
+kafka-0                              1/1     Running     1 (58s ago)   18h   10.244.0.9    kinetiq-pdf-lab-control-plane   <none>           <none>
+kafka-init-4l8bj                     0/1     Completed   0             18h   <none>        kinetiq-pdf-lab-control-plane   <none>           <none>
+postgres-0                           1/1     Running     1 (58s ago)   18h   10.244.0.10   kinetiq-pdf-lab-control-plane   <none>           <none>
+reporting-postgres-0                 1/1     Running     1 (58s ago)   18h   10.244.0.7    kinetiq-pdf-lab-control-plane   <none>           <none>
+reporting-service-6fc9cd9f4b-qvvlw   1/1     Running     3 (40s ago)   18h   10.244.0.3    kinetiq-pdf-lab-control-plane   <none>           <none>
+worker-service-db9685bbf-l6ln9       1/1     Running     1 (58s ago)   17h   10.244.0.4    kinetiq-pdf-lab-control-plane   <none>           <none>
+2027-01-01T12:32:25.792Z ERROR 1 --- [kinetiq-job-service] [           main] o.s.boot.SpringApplication               : Application run failed
+Caused by: org.flywaydb.core.internal.exception.sqlExceptions.FlywaySqlUnableToConnectToDbException: Unable to obtain connection from database: The connection attempt failed.
+Caused by: java.net.UnknownHostException: job-db
+2027-01-01T12:32:48.688Z  INFO 1 --- [kinetiq-job-service] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 8 migrations (execution time 00:00.009s)
+2027-01-01T12:32:49.115Z  INFO 1 --- [kinetiq-job-service] [           main] io.kinetiq.job.JobServiceApplication     : Started JobServiceApplication in 1.284 seconds (process running for 1.45)
+2027-01-01T12:32:49.156Z  INFO 1 --- [kinetiq-job-service] [           main] i.k.j.i.kafka.JobSucceededRelay          : Starting outbox relay with up to 64 events in flight
+2027-01-01T12:32:25.811Z ERROR 1 --- [kinetiq-reporting-service] [           main] o.s.boot.SpringApplication               : Application run failed
+Caused by: org.flywaydb.core.internal.exception.sqlExceptions.FlywaySqlUnableToConnectToDbException: Unable to obtain connection from database: The connection attempt failed.
+Caused by: java.net.UnknownHostException: report-db
+2027-01-01T12:32:53.765Z  INFO 1 --- [kinetiq-reporting-service] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 1 migration (execution time 00:00.009s)
+2027-01-01T12:32:54.228Z  INFO 1 --- [kinetiq-reporting-service] [           main] i.k.r.ReportingServiceApplication        : Started ReportingServiceApplication in 1.392 seconds (process running for 1.558)
+2027-01-01T12:32:58.053Z  INFO 1 --- [kinetiq-reporting-service] [orting-consumer] k.c.c.i.ConsumerRebalanceListenerInvoker : [Consumer clientId=consumer-kinetiq-reporting-v1-1, groupId=kinetiq-reporting-v1] Adding newly assigned partitions: [kinetiq.jobs.v1-0, kinetiq.jobs.v1-1, kinetiq.jobs.v1-2]
+curl: (28) Resolving timed out after 4000 milliseconds
+curl: (6) Could not resolve host: job-service
+curl: (28) Resolving timed out after 4004 milliseconds
+curl: (7) Failed to connect to job-service port 9000 after 0 ms: Connection refused
+{"status":"UP"}
+10.96.78.107    job-db.kinetiq-lab.svc.cluster.local
+10.96.138.229   report-db.kinetiq-lab.svc.cluster.local
+10.96.14.219    broker.kinetiq-lab.svc.cluster.local
+2059|4118|0
+2059|2059|2059|2059
+2059|2059|2059|4118
+
+2. With connection retries enabled. Start only the two Spring Deployments after stopping the lab.
+Snapshot after 14 seconds, while both databases are still absent.
+Fri Jan  1 12:34:14 UTC 2027
+NAME                                 READY   STATUS      RESTARTS   AGE
+job-service-6f97c87f99-p2ffm         0/1     Running     0          14s
+kafka-init-4l8bj                     0/1     Completed   0          18h
+reporting-service-58768bfb85-hc44x   0/1     Running     0          14s
+(Caused by Connection refused (connect failed))
+Retrying in 1 sec...
+(Caused by Connection refused (connect failed))
+Retrying in 2 sec...
+(Caused by Connection refused (connect failed))
+Retrying in 4 sec...
+(Caused by Connection refused (connect failed))
+Retrying in 8 sec...
+(Caused by Connection refused (connect failed))
+Retrying in 1 sec...
+(Caused by Connection refused (connect failed))
+Retrying in 2 sec...
+(Caused by Connection refused (connect failed))
+Retrying in 4 sec...
+(Caused by Connection refused (connect failed))
+Retrying in 8 sec...
+
+Normal deploy. The same Pods became ready without a container restart.
+Fri Jan  1 12:34:24 UTC 2027
+NAME                                 READY   STATUS      RESTARTS   AGE   IP            NODE                            NOMINATED NODE   READINESS GATES
+job-service-6f97c87f99-p2ffm         1/1     Running     0          24s   10.244.0.13   kinetiq-pdf-lab-control-plane   <none>           <none>
+kafka-0                              1/1     Running     0          10s   10.244.0.15   kinetiq-pdf-lab-control-plane   <none>           <none>
+kafka-init-4l8bj                     0/1     Completed   0          18h   <none>        kinetiq-pdf-lab-control-plane   <none>           <none>
+postgres-0                           1/1     Running     0          10s   10.244.0.16   kinetiq-pdf-lab-control-plane   <none>           <none>
+reporting-postgres-0                 1/1     Running     0          10s   10.244.0.17   kinetiq-pdf-lab-control-plane   <none>           <none>
+reporting-service-58768bfb85-hc44x   1/1     Running     0          24s   10.244.0.14   kinetiq-pdf-lab-control-plane   <none>           <none>
+worker-service-db9685bbf-7fj2q       1/1     Running     0          5s    10.244.0.18   kinetiq-pdf-lab-control-plane   <none>           <none>
+Retrying in 1 sec...
+Retrying in 2 sec...
+Retrying in 4 sec...
+Retrying in 8 sec...
+2027-01-01T12:34:20.513Z  INFO 1 --- [kinetiq-job-service] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 8 migrations (execution time 00:00.011s)
+2027-01-01T12:34:21.010Z  INFO 1 --- [kinetiq-job-service] [           main] io.kinetiq.job.JobServiceApplication     : Started JobServiceApplication in 20.525 seconds (process running for 20.699)
+2027-01-01T12:34:21.034Z  INFO 1 --- [kinetiq-job-service] [           main] i.k.j.i.kafka.JobSucceededRelay          : Starting outbox relay with up to 64 events in flight
+{"status":"UP"}
+{"status":"UP"}
+Retrying in 1 sec...
+Retrying in 2 sec...
+Retrying in 4 sec...
+Retrying in 8 sec...
+2027-01-01T12:34:20.538Z  INFO 1 --- [kinetiq-reporting-service] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 1 migration (execution time 00:00.008s)
+2027-01-01T12:34:21.086Z  INFO 1 --- [kinetiq-reporting-service] [           main] i.k.r.ReportingServiceApplication        : Started ReportingServiceApplication in 20.603 seconds (process running for 20.775)
+2027-01-01T12:34:24.332Z  INFO 1 --- [kinetiq-reporting-service] [orting-consumer] k.c.c.i.ConsumerRebalanceListenerInvoker : [Consumer clientId=consumer-kinetiq-reporting-v1-1, groupId=kinetiq-reporting-v1] Adding newly assigned partitions: [kinetiq.jobs.v1-0, kinetiq.jobs.v1-1, kinetiq.jobs.v1-2]
+{"status":"UP"}
+{"status":"UP"}
+2059|4118|0
+2059|2059|2059|2059
+2059|2059|2059|4118
+
+End-to-end check after the delayed start
+{
+  "job": "23279e4d-6382-4ef0-b8d0-b2df4d0458c8",
+  "event": "a84d315b-2e01-4e66-aae1-e59d7e5e0eac",
+  "state": "SUCCEEDED",
+  "pages": 2,
+  "worker": "worker-service-db9685bbf-7fj2q",
+  "partition": 0,
+  "offset": 718,
+  "before": 2059,
+  "after": {
+    "completedJobs": 2060,
+    "totalPages": 4120
+  }
+}
+
+3. Single kind node restart with retries enabled. The restart count includes the node restart.
+Each service reports readiness. The three PVCs have their original volume names.
+Fri Jan  1 12:37:26 UTC 2027
+NAME                                 READY   STATUS      RESTARTS      AGE     IP            NODE                            NOMINATED NODE   READINESS GATES
+job-service-6f97c87f99-p2ffm         1/1     Running     1 (60s ago)   3m26s   10.244.0.3    kinetiq-pdf-lab-control-plane   <none>           <none>
+kafka-0                              1/1     Running     1 (60s ago)   3m12s   10.244.0.8    kinetiq-pdf-lab-control-plane   <none>           <none>
+kafka-init-4l8bj                     0/1     Completed   0             18h     <none>        kinetiq-pdf-lab-control-plane   <none>           <none>
+postgres-0                           1/1     Running     1 (60s ago)   3m12s   10.244.0.9    kinetiq-pdf-lab-control-plane   <none>           <none>
+reporting-postgres-0                 1/1     Running     1 (60s ago)   3m12s   10.244.0.10   kinetiq-pdf-lab-control-plane   <none>           <none>
+reporting-service-58768bfb85-hc44x   1/1     Running     1 (60s ago)   3m26s   10.244.0.2    kinetiq-pdf-lab-control-plane   <none>           <none>
+worker-service-db9685bbf-7fj2q       1/1     Running     1 (60s ago)   3m7s    10.244.0.4    kinetiq-pdf-lab-control-plane   <none>           <none>
+NAME                        STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+data-kafka-0                Bound    pvc-cacf2711-eb21-4d05-a944-3b1620820b69   2Gi        RWO            standard       <unset>                 18h
+data-postgres-0             Bound    pvc-d0718efa-90d8-4593-9fa5-1236ed9fd4de   1Gi        RWO            standard       <unset>                 18h
+data-reporting-postgres-0   Bound    pvc-818781bc-f144-4fad-8fca-5885c81a8db2   1Gi        RWO            standard       <unset>                 18h
+Retrying in 1 sec...
+Retrying in 2 sec...
+Retrying in 4 sec...
+Retrying in 8 sec...
+Retrying in 8 sec...
+Retrying in 8 sec...
+Retrying in 8 sec...
+2027-01-01T12:37:17.488Z  INFO 1 --- [kinetiq-job-service] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 8 migrations (execution time 00:00.010s)
+2027-01-01T12:37:17.918Z  INFO 1 --- [kinetiq-job-service] [           main] io.kinetiq.job.JobServiceApplication     : Started JobServiceApplication in 47.605 seconds (process running for 47.767)
+2027-01-01T12:37:17.960Z  INFO 1 --- [kinetiq-job-service] [           main] i.k.j.i.kafka.JobSucceededRelay          : Starting outbox relay with up to 64 events in flight
+{"status":"UP"}
+Retrying in 1 sec...
+Retrying in 2 sec...
+Retrying in 4 sec...
+Retrying in 8 sec...
+Retrying in 8 sec...
+Retrying in 8 sec...
+Retrying in 8 sec...
+2027-01-01T12:37:17.497Z  INFO 1 --- [kinetiq-reporting-service] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 1 migration (execution time 00:00.008s)
+2027-01-01T12:37:17.986Z  INFO 1 --- [kinetiq-reporting-service] [           main] i.k.r.ReportingServiceApplication        : Started ReportingServiceApplication in 47.674 seconds (process running for 47.829)
+2027-01-01T12:37:21.199Z  INFO 1 --- [kinetiq-reporting-service] [orting-consumer] k.c.c.i.ConsumerRebalanceListenerInvoker : [Consumer clientId=consumer-kinetiq-reporting-v1-1, groupId=kinetiq-reporting-v1] Adding newly assigned partitions: [kinetiq.jobs.v1-0, kinetiq.jobs.v1-1, kinetiq.jobs.v1-2]
+{"status":"UP"}
+2060|4120|0
+2060|2060|2060|2060
+2060|2060|2060|4120
+
+End-to-end check after node restart
+{
+  "job": "ba7d0821-c5ab-4044-9113-9fea085d0b71",
+  "event": "ee995c0f-181c-4c61-b794-8927d7c1a82c",
+  "state": "SUCCEEDED",
+  "pages": 2,
+  "worker": "worker-service-db9685bbf-7fj2q",
+  "partition": 1,
+  "offset": 671,
+  "before": 2060,
+  "after": {
+    "completedJobs": 2061,
+    "totalPages": 4122
+  }
+}
+
+4. After the last workflow and audit, 2027-01-01 12:39 UTC
+SQL in the same order as observations.txt
+2062|4124|0
+2062|2062|2062|2062
+2062|2062|2062|4124
+
+Selected live samples since node restart
+kinetiq_jobs_capacity{fixture="sample-pdf"} 64.0
+kinetiq_jobs_queued 0.0
+kinetiq_outbox_alive 1.0
+kinetiq_outbox_pending 0.0
+kinetiq_queue_wait_seconds_count 2
+kinetiq_consumer_lag 0.0
+kinetiq_projection_delay_seconds_count 2
+kinetiq_worker_attempts_total 2.0
+kinetiq_worker_heartbeat_failures_total 0.0
+kinetiq_worker_processing_seconds_count 2
+kinetiq_worker_renewals_total 0.0
+
+java -XshowSettings:system -version in Job Service
+Picked up JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=50 -XX:ActiveProcessorCount=2
+    Provider: cgroupv2
+    Effective CPU Count: 2
+    Memory Limit: 768.00M
+openjdk version "21.0.13.1" 2026-11-17 LTS
+
+java -XshowSettings:system -version in the worker
+Picked up JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=50 -XX:ActiveProcessorCount=1
+    Provider: cgroupv2
+    Effective CPU Count: 1
+    Memory Limit: 384.00M
+openjdk version "21.0.13.1" 2026-11-17 LTS

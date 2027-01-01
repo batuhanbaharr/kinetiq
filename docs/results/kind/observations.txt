@@ -1,0 +1,124 @@
+Kinetiq | 2026-12-31 UTC | kind v0.33.0 | Kubernetes v1.36.4 | linux/arm64
+Single node on Docker Desktop. Shared lab history includes warm-ups, pilots and recovery runs.
+
+Selected kubectl events (lastTimestamp, reason, object, message). Repeated events may be aggregated.
+2026-12-31T18:20:58Z BackOff kafka-init-g7rmq Back-off restarting failed container topics in pod kafka-init-g7rmq_kinetiq-lab(658382f8-aab1-4ceb-9abd-51b080e8d49d)
+2026-12-31T18:21:14Z Completed kafka-init Job completed
+2026-12-31T18:21:45Z ScalingReplicaSet job-service Scaled up replica set job-service-7456b4fc8d from 0 to 1
+2026-12-31T18:22:27Z Completed kafka-init Job completed
+2026-12-31T18:26:45Z Unhealthy job-service-7456b4fc8d-ds4vn Readiness probe failed: HTTP probe failed with statuscode: 503
+2026-12-31T18:28:35Z Killing job-service-7456b4fc8d-ds4vn Stopping container job-service
+2026-12-31T18:28:35Z ScalingReplicaSet job-service Scaled down replica set job-service-7456b4fc8d from 1 to 0
+2026-12-31T18:28:35Z Completed kafka-init Job completed
+2026-12-31T18:28:36Z ScalingReplicaSet job-service Scaled up replica set job-service-6bdf686bb from 0 to 1
+2026-12-31T18:28:51Z SuccessfulCreate postgres Create Pod postgres-0 in StatefulSet postgres successful
+2026-12-31T18:29:00Z Unhealthy job-service-6bdf686bb-5qbx6 Readiness probe failed: HTTP probe failed with statuscode: 503
+2026-12-31T18:29:00Z BackOff worker-service-db9685bbf-wx6pk Back-off restarting failed container worker in pod worker-service-db9685bbf-wx6pk_kinetiq-lab(05b6a84a-de51-4286-a1e3-4406f3232302)
+2026-12-31T18:29:02Z SuccessfulCreate reporting-postgres Create Pod reporting-postgres-0 in StatefulSet reporting-postgres successful
+2026-12-31T18:29:22Z SuccessfulCreate kafka Create Pod kafka-0 in StatefulSet kafka successful
+2026-12-31T18:30:21Z Killing worker-service-db9685bbf-wx6pk Container worker definition changed, will be restarted
+2026-12-31T18:30:37Z Killing worker-service-db9685bbf-wx6pk Stopping container worker
+2026-12-31T18:30:37Z SuccessfulCreate worker-service-db9685bbf (combined from similar events): Created pod: worker-service-db9685bbf-4pkqp
+2026-12-31T18:34:20Z Killing worker-service-db9685bbf-ktxxm Container worker definition changed, will be restarted
+2026-12-31T18:34:36Z Killing worker-service-db9685bbf-ktxxm Stopping container worker
+
+Headless client pilot | Job Service log and replacement broker Pod
+Caused by: java.net.UnknownHostException: postgres
+2026-12-31T18:26:59.011Z  WARN 1 --- [kinetiq-job-service] [ad | producer-1] org.apache.kafka.clients.NetworkClient   : [Producer clientId=producer-1] Connection to node -1 (kafka/10.244.0.9:29092) could not be established. Node may not be available.
+kafka-0                              1/1     Running     0             58s     10.244.0.27   kinetiq-pdf-lab-control-plane   <none>           <none>
+Job SQL | job_id, failed_attempts, published_at minus event occurredAt
+68be924a-174b-478e-899c-8f9655056c8a|5|00:01:03.881433
+
+Headless client pilot | previous worker container during Job database outage
+Caused by: io.grpc.StatusRuntimeException: UNAVAILABLE: Job storage unavailable
+at io.kinetiq.worker.PdfWorker.processNext(PdfWorker.java:55)
+at io.kinetiq.worker.WorkerApplication.run(WorkerApplication.java:41)
+
+ClusterIP clients | Job Service and Reporting logs
+2026-12-31T18:28:37.578Z  INFO 1 --- [kinetiq-job-service] [           main] o.f.core.internal.command.DbValidate     : Successfully validated 8 migrations (execution time 00:00.009s)
+2026-12-31T18:28:38.045Z  INFO 1 --- [kinetiq-job-service] [           main] i.k.j.i.kafka.JobSucceededRelay          : Starting outbox relay with up to 64 events in flight
+2026-12-31T18:29:22.353Z  WARN 1 --- [kinetiq-job-service] [   outbox-relay] i.k.j.i.kafka.JobSucceededRelay          : Outbox batch confirmed 0, retrying 1 (TimeoutException)
+2026-12-31T18:29:34.358Z  WARN 1 --- [kinetiq-job-service] [   outbox-relay] i.k.j.i.kafka.JobSucceededRelay          : Outbox batch confirmed 0, retrying 1 (TimeoutException)
+2026-12-31T18:29:38.652Z  INFO 1 --- [kinetiq-reporting-service] [orting-consumer] k.c.c.i.ConsumerRebalanceListenerInvoker : [Consumer clientId=consumer-kinetiq-reporting-v1-1, groupId=kinetiq-reporting-v1] Adding newly assigned partitions: [kinetiq.jobs.v1-0, kinetiq.jobs.v1-1, kinetiq.jobs.v1-2]
+
+kubectl get pods,pvc,svc | before stop
+NAME                                     READY   STATUS      RESTARTS   AGE
+pod/job-service-6bdf686bb-5qbx6          1/1     Running     0          3m54s
+pod/kafka-0                              1/1     Running     0          3m8s
+pod/kafka-init-4l8bj                     0/1     Completed   0          3m58s
+pod/postgres-0                           1/1     Running     0          3m39s
+pod/reporting-postgres-0                 1/1     Running     0          3m28s
+pod/reporting-service-6fc9cd9f4b-qctb4   1/1     Running     0          19s
+pod/worker-service-db9685bbf-sjddd       1/1     Running     0          47s
+NAME                                              STATUS   VOLUME                                     CAPACITY   ACCESS MODES   STORAGECLASS   VOLUMEATTRIBUTESCLASS   AGE
+persistentvolumeclaim/data-kafka-0                Bound    pvc-cacf2711-eb21-4d05-a944-3b1620820b69   2Gi        RWO            standard       <unset>                 11m
+persistentvolumeclaim/data-postgres-0             Bound    pvc-d0718efa-90d8-4593-9fa5-1236ed9fd4de   1Gi        RWO            standard       <unset>                 11m
+persistentvolumeclaim/data-reporting-postgres-0   Bound    pvc-818781bc-f144-4fad-8fca-5885c81a8db2   1Gi        RWO            standard       <unset>                 11m
+NAME                         TYPE        CLUSTER-IP      EXTERNAL-IP   PORT(S)                      AGE
+service/broker               ClusterIP   10.96.14.219    <none>        29092/TCP                    4m4s
+service/job-db               ClusterIP   10.96.78.107    <none>        5432/TCP                     4m4s
+service/job-service          ClusterIP   10.96.164.57    <none>        8080/TCP,9000/TCP,9090/TCP   10m
+service/kafka                ClusterIP   None            <none>        29092/TCP                    11m
+service/postgres             ClusterIP   None            <none>        5432/TCP                     11m
+service/redis                ClusterIP   10.96.184.187   <none>        6379/TCP                     10m
+service/report-db            ClusterIP   10.96.138.229   <none>        5432/TCP                     4m4s
+service/reporting-postgres   ClusterIP   None            <none>        5432/TCP                     11m
+service/reporting-service    ClusterIP   10.96.171.44    <none>        8081/TCP,9000/TCP            10m
+
+Reconciliation queries in order
+SELECT count(*),sum(page_count),count(*) FILTER (WHERE state <> 'SUCCEEDED') FROM jobs
+SELECT count(*),count(published_at),count(DISTINCT job_id),count(DISTINCT event_id) FROM job_succeeded_outbox
+SELECT count(*),count(DISTINCT job_id),count(DISTINCT event_id),sum(page_count) FROM successful_jobs
+
+Before stop | SQL, selected Prometheus samples, Reporting readiness
+2057|4114|0
+2057|2057|2057|2057
+2057|2057|2057|4114
+kinetiq_outbox_batch_seconds_count 68
+kinetiq_outbox_batch_size_count 68
+kinetiq_outbox_empty_total 247.0
+kinetiq_queue_wait_seconds_count 1028
+kinetiq_worker_attempts_total 19.0
+kinetiq_worker_heartbeat_failures_total 0.0
+kinetiq_worker_processing_seconds_count 19
+kinetiq_worker_renewals_total 0.0
+{"status":"UP"}
+
+After deploy | volumes and the same checks before new submissions
+persistentvolumeclaim/data-kafka-0                Bound    pvc-cacf2711-eb21-4d05-a944-3b1620820b69   2Gi        RWO            standard       <unset>                 12m
+persistentvolumeclaim/data-postgres-0             Bound    pvc-d0718efa-90d8-4593-9fa5-1236ed9fd4de   1Gi        RWO            standard       <unset>                 12m
+persistentvolumeclaim/data-reporting-postgres-0   Bound    pvc-818781bc-f144-4fad-8fca-5885c81a8db2   1Gi        RWO            standard       <unset>                 12m
+2057|4114|0
+2057|2057|2057|2057
+2057|2057|2057|4114
+kinetiq_outbox_batch_seconds_count 0
+kinetiq_outbox_batch_size_count 0
+kinetiq_outbox_empty_total 9.0
+kinetiq_queue_wait_seconds_count 0
+kinetiq_worker_attempts_total 0.0
+kinetiq_worker_heartbeat_failures_total 0.0
+kinetiq_worker_processing_seconds_count 0
+kinetiq_worker_renewals_total 0.0
+{"status":"UP"}
+
+After resume workflow and second worker-loss test | SQL and metrics
+2059|4118|0
+2059|2059|2059|2059
+2059|2059|2059|4118
+kinetiq_outbox_batch_seconds_count 2
+kinetiq_outbox_batch_size_count 2
+kinetiq_outbox_empty_total 168.0
+kinetiq_queue_wait_seconds_count 2
+kinetiq_worker_attempts_total 1.0
+kinetiq_worker_heartbeat_failures_total 0.0
+kinetiq_worker_processing_seconds_count 1
+kinetiq_worker_renewals_total 0.0
+{"status":"UP"}
+
+Java 21 | ./mvnw --batch-mode --no-transfer-progress clean verify | contracts, jobs, worker, reporting, end-to-end
+[INFO] Tests run: 4, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 48, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 16, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 22, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS

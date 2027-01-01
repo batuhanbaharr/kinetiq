@@ -1,0 +1,20 @@
+{
+  "before": {
+    "hit": 2.0,
+    "miss": 1.0
+  },
+  "offline": {
+    "fallback": 1.0,
+    "hit": 2.0,
+    "miss": 1.0
+  },
+  "recovered": {
+    "fallback": 7.0,
+    "hit": 3.0,
+    "miss": 2.0
+  },
+  "summary": {
+    "completedJobs": 2057,
+    "totalPages": 4114
+  }
+}
