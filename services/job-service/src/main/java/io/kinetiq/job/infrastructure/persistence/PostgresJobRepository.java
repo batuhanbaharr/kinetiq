@@ -11,6 +11,7 @@ import io.kinetiq.job.domain.Job;
 import io.kinetiq.job.domain.JobClaim;
 import io.kinetiq.job.domain.JobRepository;
 import io.kinetiq.job.domain.JobStatus;
+import io.kinetiq.job.domain.QueueFull;
 import io.kinetiq.job.domain.Submission;
 import org.springframework.jdbc.core.DataClassRowMapper;
 import org.springframework.jdbc.core.RowMapper;
@@ -31,21 +32,24 @@ class PostgresJobRepository implements JobRepository {
 
     @Override
     public Submission insertOrGet(UUID tenant, String key, String fixtureId) {
+        int capacity = jdbc.sql("SELECT max_active FROM job_capacity WHERE fixture_id = ? FOR UPDATE")
+                .param(fixtureId).query(Integer.class).single();
         Optional<Job> inserted = jdbc.sql("""
                 INSERT INTO jobs (id, tenant_id, idempotency_key, fixture_id)
-                VALUES (?, ?, ?, ?)
+                SELECT ?, ?, ?, ?
+                WHERE (SELECT count(*) FROM jobs
+                       WHERE fixture_id = ? AND state IN ('QUEUED', 'RUNNING', 'RETRY_WAIT')) < ?
                 ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
                 RETURNING id, tenant_id, fixture_id, state AS status, page_count, retry_at
-                """).params(UUID.randomUUID(), tenant, key, fixtureId).query(JOB).optional();
+                """).params(UUID.randomUUID(), tenant, key, fixtureId, fixtureId, capacity).query(JOB).optional();
         if (inserted.isPresent()) {
             return new Submission(inserted.get(), true);
         }
 
-        // Under READ COMMITTED a second statement sees the concurrent winner.
         Job existing = jdbc.sql("""
                 SELECT id, tenant_id, fixture_id, state AS status, page_count, retry_at
                 FROM jobs WHERE tenant_id = ? AND idempotency_key = ?
-                """).params(tenant, key).query(JOB).single();
+                """).params(tenant, key).query(JOB).optional().orElseThrow(QueueFull::new);
         return new Submission(existing, false);
     }
 
@@ -59,8 +63,6 @@ class PostgresJobRepository implements JobRepository {
         return claimNext(true);
     }
 
-    // Reported failures and expired leases share a retry budget. For expired leases,
-    // backoff starts at the deadline, even if the next poll comes much later.
     private static final String APPLY_FAILURE = """
             UPDATE jobs AS job
             SET state = CASE WHEN failures.retryable AND job.attempts < 3 THEN 'RETRY_WAIT' ELSE 'FAILED' END,
@@ -125,7 +127,6 @@ class PostgresJobRepository implements JobRepository {
         return new ClaimResult(Optional.of(row.claim()), expired.size(), expiredFailures, row.attempts(), row.waitMicros());
     }
 
-    // Check expiry after locking the row because the lease can expire during the wait.
     private static final String OWNED_PDF = """
             WITH owned AS (
                 SELECT id, lease_expires_at FROM jobs
@@ -178,7 +179,6 @@ class PostgresJobRepository implements JobRepository {
             return Completion.ACCEPTED;
         }
 
-        // A concurrent completion may have committed while we waited. Take a new snapshot.
         boolean confirmed = jdbc.sql("""
                 SELECT EXISTS (
                     SELECT FROM jobs

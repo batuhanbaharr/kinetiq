@@ -113,7 +113,8 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/kinetiq
       KINETIQ_DB_PASSWORD: ${KINETIQ_DB_PASSWORD}
       KINETIQ_GRPC_ADDRESS: 0.0.0.0
-      KINETIQ_RELAY_ENABLED: "true"
+      KINETIQ_RELAY_ENABLED: "${KINETIQ_RELAY_ENABLED:-true}"
+      KINETIQ_RELAY_BATCH_SIZE: "${KINETIQ_RELAY_BATCH_SIZE:-64}"
     ports:
       - "127.0.0.1:${KINETIQ_HTTP_PORT:-8080}:8080"
     depends_on:
