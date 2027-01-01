@@ -1,0 +1,14 @@
+{
+  "capacity": 64,
+  "submitted": 300,
+  "accepted": 64,
+  "rejected": 236,
+  "retryAfter": 1,
+  "replay": "same job",
+  "conflict": 409,
+  "before": 1993,
+  "after": {
+    "completedJobs": 2057,
+    "totalPages": 4114
+  }
+}

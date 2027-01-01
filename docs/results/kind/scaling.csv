@@ -1,0 +1,4 @@
+workers,median_jobs_s,efficiency_pct,median_p50_ms,median_p95_ms,median_p99_ms,median_mean_wait_ms,worker_counts,avg_worker_cpu_m_total,end_worker_memory_mib_total,lock_samples,max_blocked
+1,93.68,100.0,109,631,631.01,144.98,300,114.0,87.5,25,0
+2,130.07,69.4,110,314,315,89.45,206/94,147.0,171.3,22,0
+4,180.27,48.1,109,112,114.01,44.96,38/115/38/109,162.6,344.9,18,0

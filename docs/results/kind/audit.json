@@ -1,0 +1,16 @@
+{
+  "jobs": 2062,
+  "published": 2062,
+  "partitionEnds": {
+    "0": 719,
+    "1": 672,
+    "2": 671
+  },
+  "kafkaRecords": 2062,
+  "repeatedRecords": 0,
+  "projections": 2062,
+  "summary": {
+    "completedJobs": 2062,
+    "totalPages": 4124
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "job": "68254a56-a282-462b-8e50-887b8de2a6de",
+  "old": "worker-service-db9685bbf-wx6pk",
+  "replacement": "worker-service-db9685bbf-4pkqp",
+  "firstLease": 1798741882.301039,
+  "renewedLease": 1798741897.317444,
+  "retryEligible": 1798741899.317444,
+  "completed": 1798741900.193246,
+  "token": 2,
+  "attempts": 2,
+  "podReadyObservedSeconds": 2.278,
+  "jobObservedSeconds": 62.774,
+  "before": 1992,
+  "after": {
+    "completedJobs": 1993,
+    "totalPages": 3986
+  }
+}
