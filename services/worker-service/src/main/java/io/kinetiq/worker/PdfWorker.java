@@ -86,7 +86,6 @@ final class PdfWorker {
         if (outcome != Outcome.ACCEPTED && outcome != Outcome.ALREADY_ACCEPTED) {
             throw new IllegalStateException("Completion for " + job.getJobId() + " returned " + outcome);
         }
-        System.out.printf("Completed PDF job %s (%d pages)%n", job.getJobId(), pages);
         return true;
     }
 

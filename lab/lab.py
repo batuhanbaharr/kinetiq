@@ -221,24 +221,6 @@ def reconcile(run, count, before, attempts=1, offline=False):
         f"{prefix} verified {count} successes, {count * 2} pages, "
         f"{attempts} attempt(s) each. Report {summary()}"
     )
-    return {job for job, *_ in facts}
-
-
-def participation(ids):
-    logs = dc("logs", "--no-color", "worker-service", capture=True)
-    by_worker = {}
-    seen = set()
-    for line in logs.splitlines():
-        prefix, marker, message = line.partition("Completed PDF job ")
-        if not marker:
-            continue
-        job = message.split()[0]
-        if job in ids:
-            worker = prefix.partition("|")[0].strip()
-            by_worker[worker] = by_worker.get(worker, 0) + 1
-            seen.add(job)
-    require(seen == ids, "incomplete worker logs")
-    return by_worker
 
 
 def sample_timer(service, timer, index=1):
@@ -258,16 +240,18 @@ def sample_timer(service, timer, index=1):
 
 def timings(workers):
     # Read each replica directly so short runs don't depend on Prometheus scrape timing.
+    counts = {}
     samples = elapsed = 0
     for index in range(1, workers + 1):
         count, seconds = sample_timer("worker-service", "kinetiq_worker_processing", index)
+        counts[f"worker-service-{index}"] = int(count)
         samples += count
         elapsed += seconds
     return {
         "processing": (samples, elapsed),
         "queue": sample_timer("job-service", "kinetiq_queue_wait"),
         "projection": sample_timer("reporting-service", "kinetiq_projection_delay"),
-    }
+    }, counts
 
 
 def timer_means(start, end, expected, offline):
@@ -300,7 +284,7 @@ def workload(workers=1, count=100, rate=0, seconds=120, offline=False):
     if offline:
         (OUT / "outage.json").write_text(json.dumps([run, expected, before]))
 
-    start = timings(workers)
+    start, initial = timings(workers)
     raw = run_k6(run, count, rate, seconds)
     result = json.loads(raw)
     path = OUT / f"{run}.json"
@@ -314,10 +298,11 @@ def workload(workers=1, count=100, rate=0, seconds=120, offline=False):
         f"incomplete k6 run, inspect {path}",
     )
 
-    ids = reconcile(run, expected, before, offline=offline)
-    end = timings(workers)
+    reconcile(run, expected, before, offline=offline)
+    end, counts = timings(workers)
     result["meansMs"] = timer_means(start, end, expected, offline)
-    result["workers"] = participation(ids)
+    result["workers"] = {name: n - initial[name] for name, n in counts.items() if n > initial[name]}
+    require(sum(result["workers"].values()) == expected, "worker timer count mismatch")
     result["replicas"] = workers
     result["run"] = run
     path.write_text(json.dumps(result, indent=2))
@@ -425,7 +410,6 @@ def crash():
 
     wait(succeeded, "expired job recovery", 100)
     reconcile(run, 1, before, attempts=2)
-    print(participation({job}))
 
 
 def offsets():
