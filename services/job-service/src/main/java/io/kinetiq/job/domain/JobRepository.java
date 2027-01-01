@@ -4,7 +4,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface JobRepository {
-    /** Returns the inserted job or the existing winner for this tenant and key. */
+    /** Requires a READ COMMITTED transaction. Only new keys can raise QueueFull. */
     Submission insertOrGet(UUID tenant, String key, String fixtureId);
 
     /** Accounts for expired leases and claims a queued job or a due retry. */

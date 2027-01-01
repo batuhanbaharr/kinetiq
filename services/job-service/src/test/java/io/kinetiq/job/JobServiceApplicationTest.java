@@ -63,11 +63,11 @@ class JobServiceApplicationTest {
 
     @BeforeEach
     void start() {
-        start(tenant);
+        app = newInstance(tenant);
     }
 
-    private void start(UUID tenantId) {
-        app = (ServletWebServerApplicationContext) new SpringApplicationBuilder(JobServiceApplication.class)
+    private ServletWebServerApplicationContext newInstance(UUID tenantId) {
+        return (ServletWebServerApplicationContext) new SpringApplicationBuilder(JobServiceApplication.class)
                 .profiles("dev").run("--server.port=0", "--kinetiq.grpc.port=0", "--kinetiq.tenant-id=" + tenantId,
                         "--kinetiq.relay.enabled=false",
                         "--spring.datasource.url=" + db.getJdbcUrl(),
@@ -98,13 +98,17 @@ class JobServiceApplicationTest {
         return PdfWorkerServiceGrpc.newBlockingStub(channel).withDeadlineAfter(10, TimeUnit.SECONDS);
     }
 
-    private HttpRequest.Builder request(String path) {
-        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + app.getWebServer().getPort() + path))
+    private HttpRequest.Builder request(ServletWebServerApplicationContext server, String path) {
+        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + server.getWebServer().getPort() + path))
                 .timeout(Duration.ofSeconds(5));
     }
 
     private HttpResponse<String> post(String key, String json) throws Exception {
-        var builder = request(JOBS).header("Content-Type", "application/json");
+        return post(app, key, json);
+    }
+
+    private HttpResponse<String> post(ServletWebServerApplicationContext instance, String key, String json) throws Exception {
+        var builder = request(instance, JOBS).header("Content-Type", "application/json");
         if (key != null) {
             builder.header("Idempotency-Key", key);
         }
@@ -113,7 +117,7 @@ class JobServiceApplicationTest {
     }
 
     private HttpResponse<String> get(String path) throws Exception {
-        return client.send(request(path).GET().build(), HttpResponse.BodyHandlers.ofString());
+        return client.send(request(app, path).GET().build(), HttpResponse.BodyHandlers.ofString());
     }
 
     private JdbcTemplate sql() {
@@ -175,14 +179,14 @@ class JobServiceApplicationTest {
         assertThat(JSON.readValue(get(path).body(), JobPayload.class)).isEqualTo(job);
 
         app.close();
-        start(tenant);
+        app = newInstance(tenant);
         assertThat(JSON.readValue(get(path).body(), JobPayload.class)).isEqualTo(job);
         var replay = post("retry", "{ \"fixtureId\" : \"sample-pdf\" }");
         assertThat(replay.statusCode()).isEqualTo(202);
         assertThat(JSON.readValue(replay.body(), JobPayload.class)).isEqualTo(job);
 
         app.close();
-        start(UUID.randomUUID());
+        app = newInstance(UUID.randomUUID());
         assertThat(get(path).statusCode()).isEqualTo(404);
         assertThat(post("retry", IMAGE).statusCode()).isEqualTo(202);
         assertThat(count()).isEqualTo(2);
@@ -200,7 +204,70 @@ class JobServiceApplicationTest {
     }
 
     @Test
+    void twoServersShareTheLastSlot() throws Exception {
+        sql().update("UPDATE job_capacity SET max_active = 2 WHERE fixture_id = 'sample-pdf'");
+        var existing = post("existing", PDF);
+        try (var second = newInstance(tenant); var pool = Executors.newVirtualThreadPerTaskExecutor()) {
+            var barrier = new CyclicBarrier(12);
+            var results = new ArrayList<Future<HttpResponse<String>>>();
+            for (int i = 0; i < 12; i++) {
+                String key = "race-" + i;
+                var server = i % 2 == 0 ? app : second;
+                results.add(pool.submit(() -> {
+                    barrier.await(5, TimeUnit.SECONDS);
+                    return post(server, key, PDF);
+                }));
+            }
+            int accepted = 0;
+            for (var result : results) {
+                var response = result.get(10, TimeUnit.SECONDS);
+                if (response.statusCode() == 202) {
+                    accepted++;
+                } else {
+                    assertThat(response.statusCode()).isEqualTo(503);
+                    assertThat(response.headers().firstValue("Retry-After")).contains("1");
+                }
+            }
+            assertThat(accepted).isOne();
+            assertThat(count()).isEqualTo(2);
+            assertThat(post(second, "existing", PDF).body()).isEqualTo(existing.body());
+            assertThat(post(second, "existing", IMAGE).statusCode()).isEqualTo(409);
+            assertThat(post(second, "image", IMAGE).statusCode()).isEqualTo(202);
+            assertThat(post(second, "image", PDF).statusCode()).isEqualTo(409);
+            assertThat(count()).isEqualTo(3);
+        }
+    }
+
+    @Test
+    void runningAndRetryingJobsHoldCapacityUntilTerminalCommit() throws Exception {
+        sql().update("UPDATE job_capacity SET max_active = 1");
+        assertThat(post("image", IMAGE).statusCode()).isEqualTo(202);
+        assertThat(post("other-image", IMAGE).statusCode()).isEqualTo(503);
+        assertThat(post("pdf", PDF).statusCode()).isEqualTo(202);
+        var claims = app.getBean(ClaimJobHandler.class);
+        var first = claims.handlePdf().orElseThrow();
+        UUID id = first.job().id();
+        assertThat(post("next", PDF).statusCode()).isEqualTo(503);
+        var failures = app.getBean(FailPdfJobHandler.class);
+        assertThat(failures.handle(tenant, id, first.fencingToken(), FailureKind.RETRYABLE)).isTrue();
+        assertThat(post("next", PDF).statusCode()).isEqualTo(503);
+        sql().update("UPDATE jobs SET retry_at = clock_timestamp() WHERE id = ?", id);
+        var retry = claims.handlePdf().orElseThrow();
+        assertThat(failures.handle(tenant, id, first.fencingToken(), FailureKind.PERMANENT)).isFalse();
+        assertThat(post("next", PDF).statusCode()).isEqualTo(503);
+        assertThat(failures.handle(tenant, id, retry.fencingToken(), FailureKind.PERMANENT)).isTrue();
+        assertThat(post("next", PDF).statusCode()).isEqualTo(202);
+        var next = claims.handlePdf().orElseThrow();
+        var completion = app.getBean(CompletePdfJobHandler.class);
+        assertThat(completion.handle(tenant, next.job().id(), next.fencingToken(), 2)).isEqualTo(Completion.ACCEPTED);
+        assertThat(post("another", PDF).statusCode()).isEqualTo(202);
+        var meters = app.getBean(MeterRegistry.class);
+        assertThat(meters.get("kinetiq.jobs.rejected").counter().count()).isEqualTo(4);
+    }
+
+    @Test
     void concurrentSubmissionsHaveOneWinnerPerKey() throws Exception {
+        sql().update("UPDATE job_capacity SET max_active = 2");
         race(false);
         race(true);
         assertThat(count()).isEqualTo(2);
@@ -240,6 +307,7 @@ class JobServiceApplicationTest {
 
     @Test
     void rejectedCommitRollsBackJobAndFreesKeyForRetry() throws Exception {
+        sql().update("UPDATE job_capacity SET max_active = 1");
         sql().execute("""
                 CREATE FUNCTION reject_commit() RETURNS trigger LANGUAGE plpgsql AS $$
                 BEGIN RAISE EXCEPTION 'injected commit failure'; END; $$
@@ -252,7 +320,8 @@ class JobServiceApplicationTest {
         assertThat(count()).isZero();
         sql().execute("DROP TRIGGER reject_job ON jobs");
         assertThat(post("rollback", IMAGE).statusCode()).isEqualTo(202);
-        assertThat(count()).isOne();
+        assertThat(post("fresh", PDF).statusCode()).isEqualTo(202);
+        assertThat(count()).isEqualTo(2);
     }
 
     @Test
@@ -389,7 +458,7 @@ class JobServiceApplicationTest {
         assertThat(completions.handle(tenant, id, claim.fencingToken(), 99)).isEqualTo(Completion.NOT_APPLIED);
 
         app.close();
-        start(tenant);
+        app = newInstance(tenant);
         assertThat(assertPendingEvent(id, 7)).isEqualTo(eventId);
         var response = get(path);
         assertThat(response.statusCode()).isEqualTo(200);
@@ -399,7 +468,7 @@ class JobServiceApplicationTest {
         assertThat(JSON.readTree(response.body()).has("tenantId")).isFalse();
 
         app.close();
-        start(UUID.randomUUID());
+        app = newInstance(UUID.randomUUID());
         assertThat(get(path).statusCode()).isEqualTo(404);
     }
 
@@ -702,6 +771,7 @@ class JobServiceApplicationTest {
         migrations.target("5").load().migrate();
         migrations.target("6").load().migrate();
         migrations.target("7").load().migrate();
+        migrations.target("8").load().migrate();
         assertThat(sql().queryForObject("SELECT count(submitted_at) FROM upgrade.jobs", Integer.class)).isZero();
         assertThat(sql().queryForObject("SELECT count(*) FROM upgrade.job_succeeded_outbox", Integer.class)).isZero();
         assertThatThrownBy(() -> sql().update("UPDATE upgrade.jobs SET state = 'RETRY_WAIT' WHERE state = 'QUEUED'"))
@@ -782,7 +852,7 @@ class JobServiceApplicationTest {
         assertThat(channel.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
         channel = null;
         app.close();
-        start(tenant);
+        app = newInstance(tenant);
         assertThat(JSON.readTree(post("retryable", PDF).body())).isEqualTo(retryState);
         var claims = app.getBean(ClaimJobHandler.class);
         var retry = await().atMost(Duration.ofSeconds(6)).until(claims::handlePdf, Optional::isPresent).orElseThrow();
