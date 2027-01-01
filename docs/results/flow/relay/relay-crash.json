@@ -1,0 +1,11 @@
+{
+  "job": "2f5ac211-da1f-4447-bd7e-003fc2d18545",
+  "pendingAtRestart": "6b304a22-3061-4097-a61f-39754fc0311d",
+  "before": 5420,
+  "after": {
+    "completedJobs": 5421,
+    "totalPages": 10842
+  },
+  "duplicatesBefore": 0.0,
+  "duplicatesAfter": 1.0
+}

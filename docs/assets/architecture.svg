@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="960" height="424" viewBox="0 0 960 424" role="img" aria-labelledby="title description">
   <title id="title">Kinetiq services and data ownership</title>
-  <desc id="description">Clients submit and poll jobs or request a reporting summary over REST. Workers call the Job Service over gRPC. The Job Service owns PostgreSQL job state and a transactional outbox. Its relay publishes JobSucceeded events to Kafka. Reporting consumes the events, maintains its own PostgreSQL projection and optionally caches summaries in Redis.</desc>
+  <desc id="description">Clients submit and poll jobs or request a reporting summary over REST. Workers call the Job Service over gRPC. The Job Service owns PostgreSQL capacity limits, job state and a transactional outbox. Its relay publishes JobSucceeded events to Kafka. Reporting consumes the events, maintains its own PostgreSQL projection and optionally caches summaries in Redis.</desc>
   <defs>
     <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto-start-reverse">
       <path d="M0 0L8 4 0 8Z" fill="#bacada"/>
@@ -47,18 +47,19 @@
       <text x="849" y="356" fill="#ffbf69">Redis</text>
     </g>
     <g fill="#c6d3e2" font-size="16">
-      <text x="447" y="43" font-size="15">REST · submit / poll</text>
+      <text x="447" y="43" font-size="15">POST / GET jobs</text>
+      <text x="448" y="78" fill="#ffbf69" font-size="15">503 · Retry-After</text>
       <text x="755" y="43" font-size="15">REST · summary</text>
-      <text x="113" y="207">PDFBox × N</text>
+      <text x="113" y="207">1 job per worker</text>
       <text x="225" y="178">gRPC</text>
-      <text x="364" y="226" fill="#60daca" font-weight="bold">Outbox relay</text>
+      <text x="364" y="226" fill="#60daca" font-weight="bold">Batched relay</text>
       <text x="603" y="234">JobSucceeded</text>
       <text x="836" y="226" fill="#60daca" font-weight="bold">Event consumer</text>
       <text x="119" y="285">Claim · renew · report</text>
       <text x="432" y="293">Read / write</text>
       <text x="680" y="286">Project / read</text>
       <text x="833" y="293">Optional</text>
-      <text x="364" y="383">Job state + transactional outbox</text>
+      <text x="364" y="383">Capacity · jobs · outbox</text>
       <text x="639" y="383">Successful jobs</text>
       <text x="849" y="383">Summary cache</text>
     </g>

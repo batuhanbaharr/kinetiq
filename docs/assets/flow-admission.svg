@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="400" viewBox="0 0 960 400" role="img" aria-labelledby="t d">
+<title id="t">What happened to the offered load?</title><desc id="d">Four workers · POST only · rates per second of offered traffic · all accepted work checked after draining</desc>
+<g font-family="Arial, Helvetica, sans-serif">
+<rect x="0.00" y="0.00" width="960.00" height="400" rx="10" fill="#141920"/>
+<text x="30.00" y="40.00" text-anchor="start" fill="#ebf3fc" font-size="23" font-weight="700">What happened to the offered load?</text>
+<text x="30.00" y="68.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Four workers · POST only · rates per second of offered traffic · all accepted work checked after draining</text>
+<text x="30.00" y="108.00" text-anchor="start" fill="#ebf3fc" font-size="16" font-weight="700">Offered</text>
+<text x="157.00" y="108.00" text-anchor="start" fill="#ebf3fc" font-size="16" font-weight="700">Duration</text>
+<text x="702.00" y="108.00" text-anchor="end" fill="#62dfcb" font-size="16" font-weight="700">Accepted/s</text>
+<text x="825.00" y="108.00" text-anchor="end" fill="#ff9088" font-size="16" font-weight="700">Rejected/s</text>
+<text x="930.00" y="108.00" text-anchor="end" fill="#8dc0ff" font-size="16" font-weight="700">202 p95</text>
+<text x="30.00" y="146.00" text-anchor="start" fill="#ebf3fc" font-size="15" font-weight="400">50/s</text>
+<text x="160.00" y="146.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">12 s</text>
+<rect x="252.00" y="132.00" width="13.62" height="16" rx="0" fill="#62dfcb"/>
+<rect x="265.62" y="132.00" width="0.00" height="16" rx="0" fill="#ff9088"/>
+<text x="702.00" y="146.00" text-anchor="end" fill="#62dfcb" font-size="16" font-weight="400">50.0</text>
+<text x="825.00" y="146.00" text-anchor="end" fill="#ff9088" font-size="16" font-weight="400">0.0</text>
+<text x="930.00" y="146.00" text-anchor="end" fill="#8dc0ff" font-size="16" font-weight="400">1.4 ms</text>
+<text x="30.00" y="189.00" text-anchor="start" fill="#ebf3fc" font-size="15" font-weight="400">100/s</text>
+<text x="160.00" y="189.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">12 s</text>
+<rect x="252.00" y="175.00" width="27.25" height="16" rx="0" fill="#62dfcb"/>
+<rect x="279.25" y="175.00" width="0.00" height="16" rx="0" fill="#ff9088"/>
+<text x="702.00" y="189.00" text-anchor="end" fill="#62dfcb" font-size="16" font-weight="400">100.0</text>
+<text x="825.00" y="189.00" text-anchor="end" fill="#ff9088" font-size="16" font-weight="400">0.0</text>
+<text x="930.00" y="189.00" text-anchor="end" fill="#8dc0ff" font-size="16" font-weight="400">1.2 ms</text>
+<text x="30.00" y="232.00" text-anchor="start" fill="#ebf3fc" font-size="15" font-weight="400">200/s</text>
+<text x="160.00" y="232.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">12 s</text>
+<rect x="252.00" y="218.00" width="54.50" height="16" rx="0" fill="#62dfcb"/>
+<rect x="306.50" y="218.00" width="0.00" height="16" rx="0" fill="#ff9088"/>
+<text x="702.00" y="232.00" text-anchor="end" fill="#62dfcb" font-size="16" font-weight="400">200.0</text>
+<text x="825.00" y="232.00" text-anchor="end" fill="#ff9088" font-size="16" font-weight="400">0.0</text>
+<text x="930.00" y="232.00" text-anchor="end" fill="#8dc0ff" font-size="16" font-weight="400">1.2 ms</text>
+<text x="30.00" y="275.00" text-anchor="start" fill="#ebf3fc" font-size="15" font-weight="400">400/s</text>
+<text x="160.00" y="275.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">12 s</text>
+<rect x="252.00" y="261.00" width="107.23" height="16" rx="0" fill="#62dfcb"/>
+<rect x="359.23" y="261.00" width="1.77" height="16" rx="0" fill="#ff9088"/>
+<text x="702.00" y="275.00" text-anchor="end" fill="#62dfcb" font-size="16" font-weight="400">393.5</text>
+<text x="825.00" y="275.00" text-anchor="end" fill="#ff9088" font-size="16" font-weight="400">6.5</text>
+<text x="930.00" y="275.00" text-anchor="end" fill="#8dc0ff" font-size="16" font-weight="400">1.0 ms</text>
+<text x="30.00" y="318.00" text-anchor="start" fill="#ebf3fc" font-size="15" font-weight="400">800/s</text>
+<text x="160.00" y="318.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">30 s</text>
+<rect x="252.00" y="304.00" width="215.73" height="16" rx="0" fill="#62dfcb"/>
+<rect x="467.73" y="304.00" width="2.27" height="16" rx="0" fill="#ff9088"/>
+<text x="702.00" y="318.00" text-anchor="end" fill="#62dfcb" font-size="16" font-weight="400">791.7</text>
+<text x="825.00" y="318.00" text-anchor="end" fill="#ff9088" font-size="16" font-weight="400">8.3</text>
+<text x="930.00" y="318.00" text-anchor="end" fill="#8dc0ff" font-size="16" font-weight="400">1.1 ms</text>
+<text x="30.00" y="361.00" text-anchor="start" fill="#ebf3fc" font-size="15" font-weight="400">1,200/s</text>
+<text x="160.00" y="361.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">2 s</text>
+<rect x="252.00" y="347.00" width="296.48" height="16" rx="0" fill="#62dfcb"/>
+<rect x="548.48" y="347.00" width="30.52" height="16" rx="0" fill="#ff9088"/>
+<text x="702.00" y="361.00" text-anchor="end" fill="#62dfcb" font-size="16" font-weight="400">1088.0</text>
+<text x="825.00" y="361.00" text-anchor="end" fill="#ff9088" font-size="16" font-weight="400">112.0</text>
+<text x="930.00" y="361.00" text-anchor="end" fill="#8dc0ff" font-size="16" font-weight="400">1.8 ms</text>
+</g></svg>

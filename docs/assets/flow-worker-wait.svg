@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="416" viewBox="0 0 960 416" role="img" aria-labelledby="t d">
+<title id="t">The cost of sleeping after a burst</title><desc id="d">Four workers · accepted jobs per second of offered traffic · all accepted work verified after drain</desc>
+<g font-family="Arial, Helvetica, sans-serif">
+<rect x="0.00" y="0.00" width="960.00" height="416" rx="10" fill="#141920"/>
+<text x="30.00" y="40.00" text-anchor="start" fill="#ebf3fc" font-size="23" font-weight="700">The cost of sleeping after a burst</text>
+<text x="30.00" y="68.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Four workers · accepted jobs per second of offered traffic · all accepted work verified after drain</text>
+<rect x="173.00" y="100.00" width="20.00" height="5" rx="4" fill="#ffbd72"/>
+<text x="202.00" y="108.00" text-anchor="start" fill="#ffbd72" font-size="15" font-weight="400">Fixed 1 s wait</text>
+<rect x="355.00" y="100.00" width="20.00" height="5" rx="4" fill="#62dfcb"/>
+<text x="384.00" y="108.00" text-anchor="start" fill="#62dfcb" font-size="15" font-weight="400">Adaptive wait</text>
+<text x="29.00" y="108.00" text-anchor="start" fill="#ebf3fc" font-size="15" font-weight="700">Offered/s</text>
+<text x="30.00" y="151.00" text-anchor="start" fill="#ebf3fc" font-size="16" font-weight="700">50</text>
+<rect x="174.00" y="130.00" width="30.10" height="12" rx="2" fill="#ffbd72"/>
+<text x="214.10" y="141.00" text-anchor="start" fill="#ffbd72" font-size="14" font-weight="700">50.0</text>
+<rect x="174.00" y="146.00" width="30.10" height="12" rx="2" fill="#62dfcb"/>
+<text x="214.10" y="157.00" text-anchor="start" fill="#62dfcb" font-size="14" font-weight="700">50.0</text>
+<text x="30.00" y="195.00" text-anchor="start" fill="#ebf3fc" font-size="16" font-weight="700">100</text>
+<rect x="174.00" y="174.00" width="40.08" height="12" rx="2" fill="#ffbd72"/>
+<text x="224.08" y="185.00" text-anchor="start" fill="#ffbd72" font-size="14" font-weight="700">66.6</text>
+<rect x="174.00" y="190.00" width="60.20" height="12" rx="2" fill="#62dfcb"/>
+<text x="244.20" y="201.00" text-anchor="start" fill="#62dfcb" font-size="14" font-weight="700">100.0</text>
+<text x="30.00" y="239.00" text-anchor="start" fill="#ebf3fc" font-size="16" font-weight="700">200</text>
+<rect x="174.00" y="218.00" width="44.05" height="12" rx="2" fill="#ffbd72"/>
+<text x="228.05" y="229.00" text-anchor="start" fill="#ffbd72" font-size="14" font-weight="700">73.2</text>
+<rect x="174.00" y="234.00" width="120.40" height="12" rx="2" fill="#62dfcb"/>
+<text x="304.40" y="245.00" text-anchor="start" fill="#62dfcb" font-size="14" font-weight="700">200.0</text>
+<text x="30.00" y="283.00" text-anchor="start" fill="#ebf3fc" font-size="16" font-weight="700">400</text>
+<rect x="174.00" y="262.00" width="50.17" height="12" rx="2" fill="#ffbd72"/>
+<text x="234.17" y="273.00" text-anchor="start" fill="#ffbd72" font-size="14" font-weight="700">83.3</text>
+<rect x="174.00" y="278.00" width="236.90" height="12" rx="2" fill="#62dfcb"/>
+<text x="420.90" y="289.00" text-anchor="start" fill="#62dfcb" font-size="14" font-weight="700">393.5</text>
+<text x="30.00" y="327.00" text-anchor="start" fill="#ebf3fc" font-size="16" font-weight="700">800</text>
+<rect x="174.00" y="306.00" width="107.04" height="12" rx="2" fill="#ffbd72"/>
+<text x="291.04" y="317.00" text-anchor="start" fill="#ffbd72" font-size="14" font-weight="700">177.8</text>
+<rect x="174.00" y="322.00" width="476.60" height="12" rx="2" fill="#62dfcb"/>
+<text x="660.60" y="333.00" text-anchor="start" fill="#62dfcb" font-size="14" font-weight="700">791.7</text>
+<text x="30.00" y="371.00" text-anchor="start" fill="#ebf3fc" font-size="16" font-weight="700">1200</text>
+<rect x="174.00" y="350.00" width="122.81" height="12" rx="2" fill="#ffbd72"/>
+<text x="306.81" y="361.00" text-anchor="start" fill="#ffbd72" font-size="14" font-weight="700">204.0</text>
+<rect x="174.00" y="366.00" width="655.00" height="12" rx="2" fill="#62dfcb"/>
+<text x="839.00" y="377.00" text-anchor="start" fill="#62dfcb" font-size="14" font-weight="700">1088.0</text>
+<text x="30.00" y="398.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">12 s per step up to 400/s · 30 s at 800/s · 2 s spike at 1,200/s. Durations differ, compare within each row.</text>
+</g></svg>

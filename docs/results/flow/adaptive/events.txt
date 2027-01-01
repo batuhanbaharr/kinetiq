@@ -1,0 +1,15 @@
+2026-12-29T19:51:43.240Z  INFO 1 --- [kinetiq-job-service] [           main] i.k.j.i.kafka.JobSucceededRelay          : Starting outbox relay with up to 64 events in flight
+2026-12-29T19:51:46.706Z  INFO 1 --- [kinetiq-reporting-service] [orting-consumer] k.c.c.i.ConsumerRebalanceListenerInvoker : [Consumer clientId=consumer-kinetiq-reporting-v1-1, groupId=kinetiq-reporting-v1] Adding newly assigned partitions: [kinetiq.jobs.v1-0, kinetiq.jobs.v1-1, kinetiq.jobs.v1-2]
+2026-12-29T19:52:01.860Z  INFO 1 --- [kinetiq-job-service] [   outbox-relay] o.a.k.clients.producer.KafkaProducer     : [Producer clientId=producer-1] Instantiated an idempotent producer.
+2026-12-29T20:03:42.991Z  WARN 1 --- [kinetiq-job-service] [   outbox-relay] i.k.j.i.kafka.JobSucceededRelay          : Outbox batch confirmed 0, retrying 1 (TimeoutException)
+2026-12-29T20:03:47.000Z  WARN 1 --- [kinetiq-job-service] [   outbox-relay] i.k.j.i.kafka.JobSucceededRelay          : Outbox batch confirmed 0, retrying 1 (TimeoutException)
+2026-12-29T20:03:51.012Z  WARN 1 --- [kinetiq-job-service] [   outbox-relay] i.k.j.i.kafka.JobSucceededRelay          : Outbox batch confirmed 0, retrying 1 (TimeoutException)
+2026-12-29T20:03:55.019Z  WARN 1 --- [kinetiq-job-service] [   outbox-relay] i.k.j.i.kafka.JobSucceededRelay          : Outbox batch confirmed 0, retrying 1 (TimeoutException)
+2026-12-29T20:03:56.550Z  INFO 1 --- [kinetiq-reporting-service] [orting-consumer] k.c.c.i.ConsumerRebalanceListenerInvoker : [Consumer clientId=consumer-kinetiq-reporting-v1-1, groupId=kinetiq-reporting-v1] Adding newly assigned partitions: [kinetiq.jobs.v1-0, kinetiq.jobs.v1-1, kinetiq.jobs.v1-2]
+2026-12-29T20:03:59.040Z  WARN 1 --- [kinetiq-job-service] [   outbox-relay] i.k.j.i.kafka.JobSucceededRelay          : Outbox batch confirmed 0, retrying 1 (TimeoutException)
+2026-12-30T08:40:08.365Z  INFO 1 --- [kinetiq-job-service] [           main] i.k.j.i.kafka.JobSucceededRelay          : Starting outbox relay with up to 64 events in flight
+2026-12-30T08:40:32.061Z  INFO 1 --- [kinetiq-job-service] [   outbox-relay] o.a.k.clients.producer.KafkaProducer     : [Producer clientId=producer-1] Instantiated an idempotent producer.
+2026-12-30T08:40:46.139Z  INFO 1 --- [kinetiq-reporting-service] [orting-consumer] k.c.c.i.ConsumerRebalanceListenerInvoker : [Consumer clientId=consumer-kinetiq-reporting-v1-1, groupId=kinetiq-reporting-v1] Adding newly assigned partitions: [kinetiq.jobs.v1-0, kinetiq.jobs.v1-1, kinetiq.jobs.v1-2]
+[2026-12-29 19:51:46,698] INFO [GroupCoordinator id=1 topic=__consumer_offsets partition=38] Stabilized group kinetiq-reporting-v1 generation 1 with 1 members. (org.apache.kafka.coordinator.group.GroupMetadataManager)
+[2026-12-29 20:03:56,544] INFO [GroupCoordinator id=1 topic=__consumer_offsets partition=38] Stabilized group kinetiq-reporting-v1 generation 2 with 1 members. (org.apache.kafka.coordinator.group.GroupMetadataManager)
+[2026-12-30 08:40:46,121] INFO [GroupCoordinator id=1 topic=__consumer_offsets partition=38] Stabilized group kinetiq-reporting-v1 generation 3 with 1 members. (org.apache.kafka.coordinator.group.GroupMetadataManager)

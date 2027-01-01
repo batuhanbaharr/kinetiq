@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="367" viewBox="0 0 960 367" role="img" aria-labelledby="t d">
+<title id="t">A full queue with the workers stopped</title><desc id="d">300 new submissions at 100/s · workers restarted after two retry probes · 64 accepted jobs reconciled</desc>
+<g font-family="Arial, Helvetica, sans-serif">
+<rect x="0.00" y="0.00" width="960.00" height="367" rx="10" fill="#141920"/>
+<text x="30.00" y="40.00" text-anchor="start" fill="#ebf3fc" font-size="23" font-weight="700">A full queue with the workers stopped</text>
+<text x="30.00" y="68.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">300 new submissions at 100/s · workers restarted after two retry probes · 64 accepted jobs reconciled</text>
+<text x="30.00" y="110.00" text-anchor="start" fill="#ebf3fc" font-size="17" font-weight="700">PDF occupancy · five-second samples</text>
+<rect x="75.00" y="138.00" width="365.00" height="1" rx="0" fill="#39495b"/>
+<text x="65.00" y="143.00" text-anchor="end" fill="#b8cadd" font-size="13" font-weight="400">80</text>
+<rect x="75.00" y="214.00" width="365.00" height="1" rx="0" fill="#39495b"/>
+<text x="65.00" y="219.00" text-anchor="end" fill="#b8cadd" font-size="13" font-weight="400">40</text>
+<rect x="75.00" y="290.00" width="365.00" height="1" rx="0" fill="#39495b"/>
+<text x="65.00" y="295.00" text-anchor="end" fill="#b8cadd" font-size="13" font-weight="400">0</text>
+<text x="75.00" y="313.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">0 s</text>
+<text x="166.25" y="313.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">8 s</text>
+<text x="257.50" y="313.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">16 s</text>
+<text x="348.75" y="313.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">24 s</text>
+<text x="440.00" y="313.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">32 s</text>
+<polyline points="75.00,168.40 132.03,168.40 189.06,168.40 246.09,168.40 303.12,168.40 360.16,168.40 417.19,168.40" stroke="#ffbd72" fill="none" stroke-width="2.7" stroke-linejoin="round"/>
+<rect x="75.00" y="329.00" width="15.00" height="4" rx="1" fill="#ffbd72"/>
+<text x="95.00" y="336.00" text-anchor="start" fill="#ffbd72" font-size="14" font-weight="400">Limit</text>
+<polyline points="75.00,290.00 132.03,290.00 189.06,168.40 246.09,168.40 303.12,290.00 360.16,290.00 417.19,290.00" stroke="#62dfcb" fill="none" stroke-width="2.7" stroke-linejoin="round"/>
+<rect x="160.00" y="329.00" width="15.00" height="4" rx="1" fill="#62dfcb"/>
+<text x="180.00" y="336.00" text-anchor="start" fill="#62dfcb" font-size="14" font-weight="400">Active</text>
+<text x="505.00" y="110.00" text-anchor="start" fill="#ebf3fc" font-size="17" font-weight="700">24 clients · two retries each</text>
+<text x="505.00" y="153.00" text-anchor="start" fill="#ffbd72" font-size="16" font-weight="700">Immediate</text>
+<text x="915.00" y="153.00" text-anchor="end" fill="#ebf3fc" font-size="16" font-weight="400">72 requests in 36 ms</text>
+<rect x="505.00" y="166.00" width="410.00" height="12" rx="4" fill="#293948"/>
+<rect x="505.00" y="166.00" width="3.71" height="12" rx="4" fill="#ffbd72"/>
+<text x="505.00" y="231.00" text-anchor="start" fill="#62dfcb" font-size="16" font-weight="700">Paced</text>
+<text x="915.00" y="231.00" text-anchor="end" fill="#ebf3fc" font-size="16" font-weight="400">72 requests in 3932 ms</text>
+<rect x="505.00" y="244.00" width="410.00" height="12" rx="4" fill="#293948"/>
+<rect x="505.00" y="244.00" width="403.06" height="12" rx="4" fill="#62dfcb"/>
+<text x="505.00" y="302.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Retry-After set a one-second minimum.</text>
+<text x="505.00" y="326.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Each client reused its key and added random jitter.</text>
+</g></svg>

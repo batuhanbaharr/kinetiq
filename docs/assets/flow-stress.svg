@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="386" viewBox="0 0 960 386" role="img" aria-labelledby="t d">
+<title id="t">Where the queue stayed full</title><desc id="d">POST only · one-second SQL counts from first admission · different scales · last partial second omitted</desc>
+<g font-family="Arial, Helvetica, sans-serif">
+<rect x="0.00" y="0.00" width="960.00" height="386" rx="10" fill="#141920"/>
+<text x="30.00" y="40.00" text-anchor="start" fill="#ebf3fc" font-size="23" font-weight="700">Where the queue stayed full</text>
+<text x="30.00" y="68.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">POST only · one-second SQL counts from first admission · different scales · last partial second omitted</text>
+<text x="30.00" y="112.00" text-anchor="start" fill="#ebf3fc" font-size="17" font-weight="700">Offered 1,600/s · admissions per second</text>
+<rect x="75.00" y="140.00" width="365.00" height="1" rx="0" fill="#39495b"/>
+<text x="65.00" y="145.00" text-anchor="end" fill="#b8cadd" font-size="13" font-weight="400">1800</text>
+<rect x="75.00" y="216.00" width="365.00" height="1" rx="0" fill="#39495b"/>
+<text x="65.00" y="221.00" text-anchor="end" fill="#b8cadd" font-size="13" font-weight="400">900</text>
+<rect x="75.00" y="292.00" width="365.00" height="1" rx="0" fill="#39495b"/>
+<text x="65.00" y="297.00" text-anchor="end" fill="#b8cadd" font-size="13" font-weight="400">0</text>
+<text x="75.00" y="315.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">0 s</text>
+<text x="166.25" y="315.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">5 s</text>
+<text x="257.50" y="315.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">10 s</text>
+<text x="348.75" y="315.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">15 s</text>
+<text x="440.00" y="315.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">20 s</text>
+<polyline points="75.00,156.89 440.00,156.89" stroke="#ffbd72" fill="none" stroke-width="2.7" stroke-linejoin="round"/>
+<rect x="75.00" y="331.00" width="15.00" height="4" rx="1" fill="#ffbd72"/>
+<text x="95.00" y="338.00" text-anchor="start" fill="#ffbd72" font-size="14" font-weight="400">Offered</text>
+<polyline points="84.12,227.23 102.38,220.22 120.62,216.93 138.88,229.76 157.12,218.28 175.38,218.20 193.62,217.60 211.88,221.40 230.12,218.36 248.38,218.62 266.62,218.45 284.88,217.44 303.12,217.69 321.38,219.04 339.62,233.14 357.88,218.70 376.12,217.44 394.38,217.77 412.62,218.36 430.88,222.50" stroke="#8dc0ff" fill="none" stroke-width="2.7" stroke-linejoin="round"/>
+<rect x="176.00" y="331.00" width="15.00" height="4" rx="1" fill="#8dc0ff"/>
+<text x="196.00" y="338.00" text-anchor="start" fill="#8dc0ff" font-size="14" font-weight="400">1 worker</text>
+<polyline points="84.12,232.13 102.38,204.60 120.62,191.34 138.88,194.21 157.12,170.06 175.38,188.72 193.62,164.49 211.88,158.75 230.12,166.35 248.38,159.17 266.62,168.88 284.88,156.80 303.12,156.89 321.38,162.97 339.62,179.27 357.88,158.92 376.12,157.82 394.38,156.72 412.62,157.48 430.88,156.64" stroke="#62dfcb" fill="none" stroke-width="2.7" stroke-linejoin="round"/>
+<rect x="285.00" y="331.00" width="15.00" height="4" rx="1" fill="#62dfcb"/>
+<text x="305.00" y="338.00" text-anchor="start" fill="#62dfcb" font-size="14" font-weight="400">4 workers</text>
+<text x="497.00" y="112.00" text-anchor="start" fill="#ebf3fc" font-size="17" font-weight="700">Offered 2,400/s · admissions per second</text>
+<rect x="542.00" y="140.00" width="365.00" height="1" rx="0" fill="#39495b"/>
+<text x="532.00" y="145.00" text-anchor="end" fill="#b8cadd" font-size="13" font-weight="400">2600</text>
+<rect x="542.00" y="216.00" width="365.00" height="1" rx="0" fill="#39495b"/>
+<text x="532.00" y="221.00" text-anchor="end" fill="#b8cadd" font-size="13" font-weight="400">1300</text>
+<rect x="542.00" y="292.00" width="365.00" height="1" rx="0" fill="#39495b"/>
+<text x="532.00" y="297.00" text-anchor="end" fill="#b8cadd" font-size="13" font-weight="400">0</text>
+<text x="542.00" y="315.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">0 s</text>
+<text x="633.25" y="315.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">7.5 s</text>
+<text x="724.50" y="315.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">15 s</text>
+<text x="815.75" y="315.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">22.5 s</text>
+<text x="907.00" y="315.00" text-anchor="middle" fill="#b8cadd" font-size="13" font-weight="400">30 s</text>
+<polyline points="542.00,151.69 907.00,151.69" stroke="#ffbd72" fill="none" stroke-width="2.7" stroke-linejoin="round"/>
+<rect x="542.00" y="331.00" width="15.00" height="4" rx="1" fill="#ffbd72"/>
+<text x="562.00" y="338.00" text-anchor="start" fill="#ffbd72" font-size="14" font-weight="400">Offered</text>
+<polyline points="548.08,250.55 560.25,223.78 572.42,226.52 584.58,246.58 596.75,242.95 608.92,231.55 621.08,221.14 633.25,242.25 645.42,236.64 657.58,224.48 669.75,221.55 681.92,221.14 694.08,222.78 706.25,226.11 718.42,238.68 730.58,221.90 742.75,222.02 754.92,223.54 767.08,224.54 779.25,226.06 791.42,224.30 803.58,222.49 815.75,222.96 827.92,224.42 840.08,225.82 852.25,239.44 864.42,222.72 876.58,222.02 888.75,222.78 900.92,223.42" stroke="#62dfcb" fill="none" stroke-width="2.7" stroke-linejoin="round"/>
+<rect x="643.00" y="331.00" width="15.00" height="4" rx="1" fill="#62dfcb"/>
+<text x="663.00" y="338.00" text-anchor="start" fill="#62dfcb" font-size="14" font-weight="400">4 workers</text>
+</g></svg>

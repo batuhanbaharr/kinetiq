@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="350" viewBox="0 0 960 350" role="img" aria-labelledby="t d">
+<title id="t">Draining a preloaded outbox</title><desc id="d">Median events/s across three 512-event bursts · first batch excluded · local JVM against Compose</desc>
+<g font-family="Arial, Helvetica, sans-serif">
+<rect x="0.00" y="0.00" width="960.00" height="350" rx="10" fill="#141920"/>
+<text x="30.00" y="40.00" text-anchor="start" fill="#ebf3fc" font-size="23" font-weight="700">Draining a preloaded outbox</text>
+<text x="30.00" y="68.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">Median events/s across three 512-event bursts · first batch excluded · local JVM against Compose</text>
+<text x="30.00" y="112.00" text-anchor="start" fill="#ebf3fc" font-size="17" font-weight="700">Batch size = maximum outstanding sends</text>
+<text x="30.00" y="144.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">8</text>
+<rect x="125.00" y="130.00" width="17.67" height="16" rx="3" fill="#8dc0ff"/>
+<text x="151.67" y="144.00" text-anchor="start" fill="#8dc0ff" font-size="15" font-weight="700">1072</text>
+<text x="30.00" y="180.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">16</text>
+<rect x="125.00" y="166.00" width="35.04" height="16" rx="3" fill="#8dc0ff"/>
+<text x="169.04" y="180.00" text-anchor="start" fill="#8dc0ff" font-size="15" font-weight="700">2125</text>
+<text x="30.00" y="216.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">32</text>
+<rect x="125.00" y="202.00" width="69.16" height="16" rx="3" fill="#8dc0ff"/>
+<text x="203.16" y="216.00" text-anchor="start" fill="#8dc0ff" font-size="15" font-weight="700">4195</text>
+<text x="30.00" y="252.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">64</text>
+<rect x="125.00" y="238.00" width="125.72" height="16" rx="3" fill="#8dc0ff"/>
+<text x="259.72" y="252.00" text-anchor="start" fill="#8dc0ff" font-size="15" font-weight="700">7625</text>
+<text x="30.00" y="288.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">128</text>
+<rect x="125.00" y="274.00" width="236.00" height="16" rx="3" fill="#8dc0ff"/>
+<text x="370.00" y="288.00" text-anchor="start" fill="#8dc0ff" font-size="15" font-weight="700">14314</text>
+<text x="495.00" y="112.00" text-anchor="start" fill="#ebf3fc" font-size="17" font-weight="700">Outstanding sends · SQL batch fixed at 64</text>
+<text x="495.00" y="144.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">1</text>
+<rect x="590.00" y="130.00" width="4.61" height="16" rx="3" fill="#62dfcb"/>
+<text x="603.61" y="144.00" text-anchor="start" fill="#62dfcb" font-size="15" font-weight="700">149</text>
+<text x="495.00" y="180.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">4</text>
+<rect x="590.00" y="166.00" width="18.45" height="16" rx="3" fill="#62dfcb"/>
+<text x="617.45" y="180.00" text-anchor="start" fill="#62dfcb" font-size="15" font-weight="700">596</text>
+<text x="495.00" y="216.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">16</text>
+<rect x="590.00" y="202.00" width="73.11" height="16" rx="3" fill="#62dfcb"/>
+<text x="672.11" y="216.00" text-anchor="start" fill="#62dfcb" font-size="15" font-weight="700">2362</text>
+<text x="495.00" y="252.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">64</text>
+<rect x="590.00" y="238.00" width="236.00" height="16" rx="3" fill="#62dfcb"/>
+<text x="835.00" y="252.00" text-anchor="start" fill="#62dfcb" font-size="15" font-weight="700">7625</text>
+<text x="30.00" y="324.00" text-anchor="start" fill="#b8cadd" font-size="15" font-weight="400">This tests a busy relay. It excludes execution, initial wake-up and downstream projection time.</text>
+</g></svg>
