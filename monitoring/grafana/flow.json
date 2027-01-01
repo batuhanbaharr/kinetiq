@@ -1,0 +1,518 @@
+{
+  "uid": "kinetiq-flow",
+  "title": "Kinetiq - Admission and delivery",
+  "schemaVersion": 40,
+  "version": 1,
+  "refresh": "5s",
+  "time": {
+    "from": "now-10m",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Admission · new jobs and capacity rejections",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 7},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 6}
+        }
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom"},
+        "tooltip": {"mode": "multi"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Accepted",
+          "expr": "sum(rate(kinetiq_jobs_submitted_total[30s]))",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "legendFormat": "Rejected",
+          "expr": "sum(rate(kinetiq_jobs_rejected_total[30s]))",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "C",
+          "legendFormat": "All POSTs",
+          "expr": "sum(rate(http_server_requests_seconds_count{method=\"POST\",uri=\"/api/v1/jobs\"}[30s]))",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Capacity used by workload",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 7},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 6}
+        }
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom"},
+        "tooltip": {"mode": "multi"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "{{fixture}}",
+          "expr": "max by (fixture) (kinetiq_jobs_active / kinetiq_jobs_capacity)",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "All active states and PDF limit",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {"x": 0, "y": 7, "w": 12, "h": 7},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 6}
+        }
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom"},
+        "tooltip": {"mode": "multi"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Queued",
+          "expr": "max(kinetiq_jobs_queued)",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "legendFormat": "Running",
+          "expr": "max(kinetiq_jobs_running)",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "C",
+          "legendFormat": "Retry wait",
+          "expr": "max(kinetiq_jobs_retry_wait)",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "D",
+          "legendFormat": "PDF limit",
+          "expr": "max(kinetiq_jobs_capacity{fixture=\"sample-pdf\"})",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Submission p95 · separated by status",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {"x": 12, "y": 7, "w": 12, "h": 7},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 6}
+        }
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom"},
+        "tooltip": {"mode": "multi"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "HTTP {{status}}",
+          "expr": "histogram_quantile(0.95, sum by (le,status) (rate(http_server_requests_seconds_bucket{method=\"POST\",uri=\"/api/v1/jobs\",status=~\"202|503\"}[30s])))",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Work completed at each stage",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {"x": 0, "y": 14, "w": 12, "h": 7},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 6}
+        }
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom"},
+        "tooltip": {"mode": "multi"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Jobs finished",
+          "expr": "sum(rate(kinetiq_jobs_succeeded_total[30s]))",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "legendFormat": "Marked published",
+          "expr": "sum(rate(kinetiq_publication_delay_seconds_count[30s]))",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "C",
+          "legendFormat": "Reporting inserts",
+          "expr": "sum(rate(kinetiq_projection_delay_seconds_count[30s]))",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Where events wait",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {"x": 12, "y": 14, "w": 12, "h": 7},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 6}
+        }
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom"},
+        "tooltip": {"mode": "multi"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Unpublished",
+          "expr": "max(kinetiq_outbox_pending)",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "legendFormat": "Awaiting Kafka",
+          "expr": "sum(kinetiq_outbox_inflight)",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "C",
+          "legendFormat": "Consumer lag",
+          "expr": "sum(kinetiq_consumer_lag)",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Delivery latency · p95",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {"x": 0, "y": 21, "w": 12, "h": 7},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 6}
+        }
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom"},
+        "tooltip": {"mode": "multi"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Send to ack",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(kinetiq_kafka_ack_seconds_bucket[30s])))",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "legendFormat": "Completion to marker",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(kinetiq_publication_delay_seconds_bucket[30s])))",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "C",
+          "legendFormat": "Completion to report",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(kinetiq_projection_delay_seconds_bucket[30s])))",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Relay timing",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {"x": 12, "y": 21, "w": 12, "h": 7},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 6}
+        }
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom"},
+        "tooltip": {"mode": "multi"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Oldest unpublished",
+          "expr": "max(kinetiq_outbox_oldest_seconds)",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "legendFormat": "Mean nonempty batch",
+          "expr": "sum(rate(kinetiq_outbox_batch_seconds_sum[30s])) / sum(rate(kinetiq_outbox_batch_seconds_count[30s]))",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Batching and idle polling",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {"x": 0, "y": 28, "w": 12, "h": 7},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 6}
+        }
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom"},
+        "tooltip": {"mode": "multi"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Events per batch",
+          "expr": "sum(rate(kinetiq_outbox_batch_size_sum[30s])) / sum(rate(kinetiq_outbox_batch_size_count[30s]))",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "legendFormat": "Empty polls/s",
+          "expr": "sum(rate(kinetiq_outbox_empty_total[30s]))",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Delivery problems and replay",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {"x": 12, "y": 28, "w": 12, "h": 7},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 6}
+        }
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom"},
+        "tooltip": {"mode": "multi"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Failures",
+          "expr": "sum(rate(kinetiq_publication_failures_total[30s]))",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "legendFormat": "Retries",
+          "expr": "sum(rate(kinetiq_publication_retries_total[30s]))",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "C",
+          "legendFormat": "Duplicates",
+          "expr": "sum(rate(kinetiq_projection_duplicates_total[30s]))",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "D",
+          "legendFormat": "Consumer errors",
+          "expr": "sum(rate(kinetiq_consumer_processing_failures_total[30s]))",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Relay and consumer threads",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {"x": 0, "y": 35, "w": 12, "h": 7},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 6}
+        }
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom"},
+        "tooltip": {"mode": "multi"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Relay",
+          "expr": "kinetiq_outbox_alive",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "legendFormat": "Consumer",
+          "expr": "kinetiq_consumer_alive",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "Database pool",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {"x": 12, "y": 35, "w": 12, "h": 7},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 6}
+        }
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom"},
+        "tooltip": {"mode": "multi"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Active · {{job}}",
+          "expr": "hikaricp_connections_active",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "legendFormat": "Waiting · {{job}}",
+          "expr": "hikaricp_connections_pending",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "Worker concurrency",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {"x": 0, "y": 42, "w": 12, "h": 7},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 6}
+        }
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom"},
+        "tooltip": {"mode": "multi"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Available",
+          "expr": "sum(up{job=\"worker-service\"})",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "legendFormat": "Mean processing",
+          "expr": "sum(rate(kinetiq_worker_processing_seconds_sum[30s]))",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "C",
+          "legendFormat": "Running leases",
+          "expr": "max(kinetiq_jobs_running)",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "Job database · transactions and lock waits",
+      "datasource": {"type": "prometheus", "uid": "kinetiq"},
+      "gridPos": {"x": 12, "y": 42, "w": 12, "h": 7},
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "custom": {"spanNulls": false, "fillOpacity": 6}
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Blocked sessions"
+            },
+            "properties": [
+              {
+                "id": "custom.axisPlacement",
+                "value": "right"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {"displayMode": "list", "placement": "bottom"},
+        "tooltip": {"mode": "multi"}
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "legendFormat": "Transactions/s",
+          "expr": "max(rate(kinetiq_db_transactions_total[30s]))",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        },
+        {
+          "refId": "B",
+          "legendFormat": "Blocked sessions",
+          "expr": "max(kinetiq_db_blocked)",
+          "datasource": {"type": "prometheus", "uid": "kinetiq"}
+        }
+      ]
+    }
+  ]
+}
