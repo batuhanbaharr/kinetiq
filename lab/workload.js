@@ -30,6 +30,8 @@ export const options = {
 };
 
 export default function () {
+  // k6 can schedule one extra iteration exactly at the duration boundary.
+  if (rate && exec.scenario.iterationInTest >= rate * seconds) return;
   const started = Date.now();
   failed.add(0);
   const response = http.post(jobs, JSON.stringify({ fixtureId: 'sample-pdf' }), {

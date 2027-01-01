@@ -36,9 +36,13 @@ public final class WorkerApplication {
         try (var metrics = new WorkerMetrics(metricsPort)) {
             var worker = new PdfWorker(PdfWorkerServiceGrpc.newBlockingStub(channel), counter,
                     Duration.ofSeconds(15), Duration.ofMinutes(15), metrics.registry);
+            int idleMillis = 50;
             while (stop.getCount() != 0 && !main.isInterrupted()) {
-                if (!worker.processNext()) {
-                    stop.await(1, TimeUnit.SECONDS);
+                if (worker.processNext()) {
+                    idleMillis = 50;
+                } else {
+                    stop.await(idleMillis, TimeUnit.MILLISECONDS);
+                    idleMillis = Math.min(1000, idleMillis * 2);
                 }
             }
         } catch (InterruptedException interrupted) {
