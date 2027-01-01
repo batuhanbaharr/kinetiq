@@ -1,0 +1,42 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: worker-service}
+  template:
+    metadata:
+      labels: {app: worker-service}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20
+      initContainers:
+        - name: wait-for-jobs
+          image: kinetiq/worker-service:lab-v1
+          imagePullPolicy: Never
+          command: [curl, -fsS, --max-time, "4", --retry, "10", --retry-connrefused,
+                    --retry-delay, "2", http://job-service:9000/actuator/health/readiness]
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 64Mi}
+      containers:
+        - name: worker
+          image: kinetiq/worker-service:lab-v1
+          imagePullPolicy: Never
+          env:
+            - {name: KINETIQ_GRPC_HOST, value: job-service}
+            - {name: KINETIQ_GRPC_PORT, value: "9090"}
+            - {name: KINETIQ_METRICS_PORT, value: "9000"}
+            - {name: JAVA_TOOL_OPTIONS, value: "-XX:MaxRAMPercentage=50 -XX:ActiveProcessorCount=1"}
+          ports:
+            - {name: metrics, containerPort: 9000}
+          # This only verifies startup of the HTTP listener. The lab checks actual claims.
+          startupProbe:
+            httpGet: {path: /metrics, port: metrics}
+            periodSeconds: 2
+            failureThreshold: 30
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 384Mi}
