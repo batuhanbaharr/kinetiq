@@ -1,0 +1,59 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: reporting-postgres
+spec:
+  clusterIP: None
+  selector: {app: reporting-postgres}
+  ports:
+    - {name: sql, port: 5432, targetPort: sql}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: reporting-postgres
+spec:
+  serviceName: reporting-postgres
+  replicas: 1
+  selector:
+    matchLabels: {app: reporting-postgres}
+  template:
+    metadata:
+      labels: {app: reporting-postgres}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: postgres
+          image: postgres:16
+          imagePullPolicy: Never
+          ports:
+            - {name: sql, containerPort: 5432}
+          env:
+            - {name: POSTGRES_DB, value: reporting}
+            - {name: POSTGRES_USER, value: reporting}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: database-passwords, key: reporting}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          startupProbe:
+            exec:
+              command: [pg_isready, -h, "127.0.0.1", -U, reporting]
+            periodSeconds: 3
+            failureThreshold: 40
+          readinessProbe:
+            exec:
+              command: [pg_isready, -h, "127.0.0.1", -U, reporting]
+            periodSeconds: 3
+            timeoutSeconds: 2
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: {storage: 1Gi}

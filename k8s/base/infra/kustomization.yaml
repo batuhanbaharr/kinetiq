@@ -1,0 +1,9 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: kinetiq-lab
+resources:
+  - namespace.yaml
+  - clients.yaml
+  - postgres.yaml
+  - reporting-postgres.yaml
+  - kafka.yaml
