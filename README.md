@@ -15,7 +15,7 @@ finished. At 20 jobs/s the new relay cut mean reporting delay from **17.94 s
 to 374 ms**. Shorter waits between worker polls brought it down to **43 ms**.
 The API now limits unfinished work and tells clients when to retry.
 
-[Quickstart](#quickstart) · [Architecture](#architecture) · [Load tests](#where-the-time-went) · [Recovery](#failure-and-recovery) · [Redis cache](#caching-the-reporting-summary) · [Limiter experiment](#why-i-removed-the-rate-limiter) · [Admission control](#what-happens-when-workers-cant-keep-up)
+[Quickstart](#quickstart) · [Kubernetes](#local-kubernetes-lab) · [Architecture](#architecture) · [Load tests](#where-the-time-went) · [Recovery](#failure-and-recovery) · [Redis cache](#caching-the-reporting-summary) · [Limiter experiment](#why-i-removed-the-rate-limiter) · [Admission control](#what-happens-when-workers-cant-keep-up)
 
 ## Architecture
 
@@ -594,6 +594,96 @@ separate [400-job check](docs/results/flow/sql-k6.json) with one worker and
 Redis enabled, I reset `pg_stat_statements` after warm-up. Over 20.62 s
 PostgreSQL recorded [400 admission locks, 743 claim queries and 326 outbox polls](docs/results/flow/sql-calls.csv),
 about 19, 36 and 16 calls/s respectively. Empty claims cost a query too.
+
+## Local Kubernetes lab
+
+[Compose](#quickstart) remains independent. The [kind lab](lab/kind.sh)
+uses one Docker node, cluster `kinetiq-pdf-lab`, namespace `kinetiq-lab` and
+a private kubeconfig under ignored `out/kind/`. The helper checks the local
+node, API address and context before touching workloads. It creates two
+random database passwords once in an immutable Secret. Keep that Secret
+with the three PVCs. No password belongs in Git.
+
+Use a local Docker Engine with BuildKit and `docker image save --platform`,
+Python 3.10+, Bash, kind and kubectl with built-in Kustomize. On macOS
+`brew install kind kubectl` supplies both CLIs if missing. The verified
+setup used kind v0.33.0, kubectl v1.36.1 and a pinned Kubernetes v1.36.4
+node on Docker Desktop ARM64 (18 CPUs, 7.75 GiB).
+
+```sh
+bash lab/kind.sh create                     # once
+bash lab/kind.sh build                      # Dockerfile runtime and held targets
+bash lab/kind.sh load                       # native images into the node
+bash lab/kind.sh deploy                     # storage, topic, then services
+bash lab/kind.sh k get deploy,rs,sts,pod,job,svc,pvc
+kubectl kustomize k8s/base
+kubectl kustomize k8s/redis
+bash lab/kind.sh k apply --dry-run=server -k k8s/base
+bash lab/kind.sh k apply --dry-run=server -k k8s/redis
+```
+
+All images are local to the node at execution time. For a source rebuild,
+stop the workloads, then repeat `build`, `load` and `deploy`. Reapplying an
+unchanged `lab-v1` tag does not restart a running container.
+
+Use separate terminals for the two forwards. Keep manual traffic separate
+from experiments. Use a fresh key for a new job, or reuse it for a replay.
+
+```sh
+bash lab/kind.sh k port-forward --address 127.0.0.1 svc/job-service 18080:8080
+bash lab/kind.sh k port-forward --address 127.0.0.1 svc/reporting-service 18081:8081
+```
+
+```sh
+curl -i http://127.0.0.1:18080/api/v1/jobs \
+  -H 'Content-Type: application/json' -H 'Idempotency-Key: kind-demo-1' \
+  -d '{"fixtureId":"sample-pdf"}'
+curl -fsS 'http://127.0.0.1:18080/api/v1/jobs/<id>'
+curl -fsS http://127.0.0.1:18081/api/v1/reports/summary
+```
+
+### Deployment decisions
+
+| Resource | Why it is here |
+| --- | --- |
+| [Infrastructure](k8s/base/infra) | A Namespace and three single-replica StatefulSets. Each owns a PVC and a headless Service. JVMs use stable [ClusterIP destinations](k8s/base/infra/clients.yaml) across Pod IP changes. |
+| [Topic Job](k8s/base/topic.yaml) | Create `kinetiq.jobs.v1` with three partitions and replication factor one after broker startup. The broker advertises `broker:29092`. |
+| [Spring configuration](k8s/base/kustomization.yaml) | A generated ConfigMap shares the dev profile, tenant, Kafka address, management port and JVM settings. Flyway applies migrations in each service. |
+| [Job Service](k8s/base/job-service.yaml) | One relay-enabled replica with `Recreate`. A template update interrupts REST and gRPC until its replacement is ready. Keep at most one replica. Manual Pod deletion can overlap publishers. A network partition can also leave an old publisher alive. |
+| [Worker](k8s/base/worker-service.yaml) | An init container waits for Job Service readiness. Each worker pulls one claim over internal gRPC. Its standalone `/metrics` listener only confirms startup. Check actual attempts, completions and reporting. |
+| [Reporting](k8s/base/reporting-service.yaml) | Each Spring readiness probe checks the service's own database. Liveness excludes external dependencies. Broker or consumer failure can leave a readable summary stale. |
+| [Redis](k8s/base/redis.yaml) and [overlay](k8s/redis) | Zero replicas and cache disabled by default. The overlay starts an ephemeral Redis and enables cache reads in Reporting. |
+
+This lab has private service addresses, plaintext internal traffic and one
+configured tenant. There is no node redundancy. The default local storage
+survives Pod replacement. Deleting the cluster destroys that storage.
+
+<details>
+<summary>Inspect, troubleshoot and stop</summary>
+
+Inspect the running lab with these commands. Use `--previous` for a
+container that has restarted within the same Pod.
+
+```sh
+bash lab/kind.sh k scale deployment/worker-service --replicas=4
+bash lab/kind.sh k get pods -o wide
+bash lab/kind.sh k describe pod kafka-0
+bash lab/kind.sh k logs job/kafka-init
+bash lab/kind.sh k logs deployment/job-service --tail=80
+bash lab/kind.sh k logs deployment/worker-service -c worker --previous
+bash lab/kind.sh k get events --sort-by=.lastTimestamp
+bash lab/kind.sh k exec postgres-0 -- psql -U kinetiq -c 'SELECT state,count(*) FROM jobs GROUP BY state'
+bash lab/kind.sh k exec deployment/job-service -- curl -fsS localhost:9000/actuator/prometheus
+bash lab/kind.sh k exec deployment/worker-service -c worker -- curl -fsS localhost:9000/metrics
+```
+
+For `ErrImageNeverPull`, repeat `load` and inspect Pod events. For a pending
+PVC, check the storage class and local provisioner. Check the broker listener
+and Job logs before diagnosing reporting lag. The Compose dashboards remain
+in Compose. Run `bash lab/kind.sh stop` after the queue drains to scale the
+workloads down without deleting data. Resume with `bash lab/kind.sh deploy`.
+
+</details>
 
 ## Quickstart
 
